@@ -1,0 +1,13 @@
+# 本地工具、游戏副本和构建缓存
+/.cache/
+/.tools/
+/.codex-tasks/
+/build/
+/dist/
+/.gradle/
+/.kotlin/
+AGENTS.md
+CLAUDE.md
+*.hprof
+hs_err_pid*.log
+*.jfr

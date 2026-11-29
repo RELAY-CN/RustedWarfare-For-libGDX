@@ -1,0 +1,80 @@
+package kim.der.relaycn.rwforlwjglc.runtime
+
+import com.LibRocket
+import kim.der.relaycn.rwforlwjglc.compat.Display
+import org.lwjgl.system.Configuration
+import java.io.Closeable
+import java.io.IOException
+import java.io.UncheckedIOException
+import java.lang.reflect.Field
+import java.nio.file.Files
+import java.nio.file.Path
+
+object RuntimeFixes {
+    private val audioFields = object : ClassValue<List<Field>>() {
+        override fun computeValue(type: Class<*>): List<Field> =
+            listOf("bufferOutputStream", "bufferInputStream", "source").map { name ->
+                type.getDeclaredField(name).apply { isAccessible = true }
+            }
+    }
+
+    @JvmStatic
+    fun initialize() {
+        check(Runtime.version().feature() == 17) { "Run game-lib.jar with its bundled Java 17 runtime" }
+        System.getProperty("rw.openglLibrary")?.let { library ->
+            val gallium = Path.of(library).resolveSibling("libgallium_wgl.dll")
+            if (Files.isRegularFile(gallium)) {
+                System.load(gallium.toString())
+            }
+            System.load(library)
+            Configuration.OPENGL_LIBRARY_NAME.set(library)
+            println("[LWJGL3] Explicit OpenGL library: $library")
+        }
+        println("[LWJGL3] ASM-Framework patches active; Java 17 runtime")
+    }
+
+    @JvmStatic
+    fun closeAudioStreams(target: Any) {
+        var failure: IOException? = null
+        // 先关管道以唤醒阻塞的读线程，最后再关解码源。
+        for (field in audioFields.get(target.javaClass)) {
+            val resource = field.get(target) as Closeable? ?: continue
+            try {
+                resource.close()
+            } catch (error: IOException) {
+                if (failure == null) {
+                    failure = error
+                } else {
+                    failure.addSuppressed(error)
+                }
+            }
+        }
+        failure?.let { throw UncheckedIOException(it) }
+    }
+
+    @JvmStatic
+    fun updateIme(target: Any) {
+        val rocket = target as LibRocket
+        // 聊天和存档对话框盖在主文档上，g() 会先取最上层弹窗。
+        val document = if (rocket is com.corrodinggames.librocket.b) rocket.g() else rocket.activeDocument
+        val focused = document?.topLevelFocusedElement
+        val editable = when (focused?.tagName) {
+            "textarea" -> true
+            "input" -> when (focused.getAttribute("type", "text")) {
+                "text", "password" -> true
+                else -> false
+            }
+            else -> false
+        }
+        WindowsIme.setEnabled(editable)
+        if (focused == null || !editable || rocket.width <= 0 || rocket.height <= 0) {
+            return
+        }
+        val scaleX = Display.getWidth().toFloat() / rocket.width
+        val scaleY = Display.getHeight().toFloat() / rocket.height
+        WindowsIme.setCandidatePosition(
+            (focused.absoluteLeft * scaleX).toInt(),
+            ((focused.absoluteTop + focused.offsetHeight) * scaleY).toInt(),
+        )
+    }
+}

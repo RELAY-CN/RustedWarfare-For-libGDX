@@ -1,0 +1,190 @@
+plugins {
+    id 'java'
+    id 'org.jetbrains.kotlin.jvm' version '2.4.21'
+}
+
+repositories { mavenCentral() }
+
+def originalDir = file(providers.gradleProperty('originalDir').getOrElse("${System.getProperty('user.home')}/Downloads/Rusted Warfare"))
+def jreArchive = file(providers.gradleProperty('jreArchive').getOrElse('.cache/jre/temurin-17.0.21.1+2.zip'))
+def jreSha256 = '739d8f2fd286dc2736d55cc8c9260980baefd275ad48cda242335bb0f08e0795'
+def jreUrl = 'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jre_x64_windows_hotspot_17.0.21.1_2.zip'
+def jreDirectory = layout.buildDirectory.dir('java17')
+def java17 = jreDirectory.map { it.file('jdk-17.0.21.1+2-jre/bin/java.exe').asFile }
+
+def checkJreArchive = { File archive ->
+    def digest = java.security.MessageDigest.getInstance('SHA-256')
+    archive.withInputStream { input ->
+        byte[] buffer = new byte[65536]
+        int count
+        while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count)
+    }
+    def actual = java.util.HexFormat.of().formatHex(digest.digest())
+    if (actual != jreSha256) throw new GradleException("Java 17 archive SHA-256 mismatch: $actual")
+}
+
+tasks.register('verifyJava17Archive') {
+    doLast {
+        if (jreArchive.isFile()) {
+            checkJreArchive(jreArchive)
+            return
+        }
+        if (providers.gradleProperty('jreArchive').isPresent() || gradle.startParameter.offline)
+            throw new GradleException("Missing Java 17 archive; supply -PjreArchive=<zip>: $jreArchive")
+        jreArchive.parentFile.mkdirs()
+        def temporary = java.nio.file.Files.createTempFile(jreArchive.parentFile.toPath(), 'temurin-', '.download')
+        try {
+            // 校验通过后再移入缓存，下载中断时仍可重试。
+            def download = new ProcessBuilder('curl.exe', '--fail', '--location', '--show-error', '--silent',
+                '--connect-timeout', '30', '--speed-limit', '1024', '--speed-time', '60', '--retry', '2',
+                '--max-time', '1800', '--output', temporary.toString(), jreUrl)
+                .inheritIO().start()
+            try {
+                if (download.waitFor() != 0) throw new GradleException("JRE download failed: curl exit ${download.exitValue()}; use -PjreArchive for an offline archive")
+            } finally {
+                if (download.isAlive()) download.destroyForcibly()
+            }
+            checkJreArchive(temporary.toFile())
+            java.nio.file.Files.move(temporary, jreArchive.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            java.nio.file.Files.deleteIfExists(temporary)
+        }
+    }
+}
+
+tasks.register('prepareJava17', Sync) {
+    dependsOn 'verifyJava17Archive'
+    from { zipTree(jreArchive) }
+    into jreDirectory
+    doLast {
+        if (!java17.get().isFile()) throw new GradleException('Java 17 archive has no expected executable')
+    }
+}
+
+sourceSets {
+    bootstrap { java.srcDir 'src/bootstrap/java' }
+    patcher {
+        java.srcDir 'src/patcher/java'
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
+configurations {
+    bundled
+    implementation.extendsFrom bundled
+}
+
+dependencies {
+    bundled 'org.jetbrains.kotlin:kotlin-stdlib:2.4.21'
+    bundled 'org.jspecify:jspecify:1.0.0'
+    ['lwjgl', 'lwjgl-glfw', 'lwjgl-opengl', 'lwjgl-openal', 'lwjgl-stb'].each {
+        bundled "org.lwjgl:${it}:3.4.3"
+        bundled "org.lwjgl:${it}:3.4.3:natives-windows"
+    }
+    bundled 'net.java.dev.jna:jna:5.18.1'
+    compileOnly files(originalDir.toPath().resolve('game-lib.jar'), fileTree(new File(originalDir, 'libs')) {
+        include '*.jar'
+        exclude 'lwjgl*.jar', 'natives-*.jar', 'jinput.jar', 'android.jar'
+    })
+    patcherImplementation 'kim.der.relay-cn:ASM-Framework:0.0.2'
+    patcherImplementation 'org.ow2.asm:asm-commons:9.11.1'
+    patcherImplementation 'org.ow2.asm:asm-util:9.11.1'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.14.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = name == 'compileBootstrapJava' ? 8 : 17
+}
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile).configureEach {
+    compilerOptions {
+        jvmTarget = name == 'compileBootstrapKotlin' ? org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8 : org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        freeCompilerArgs.add(name == 'compileBootstrapKotlin' ? '-Xjdk-release=8' : '-Xjdk-release=17')
+    }
+}
+test {
+    dependsOn 'prepareJava17'
+    useJUnitPlatform()
+    executable = java17.get()
+}
+
+def runtimeJar = layout.buildDirectory.file('runtime/game-runtime.jar')
+tasks.register('patchGame', JavaExec) {
+    dependsOn classes, patcherClasses
+    classpath = sourceSets.patcher.runtimeClasspath
+    mainClass = 'kim.der.relaycn.rwforlwjglc.patch.GamePatcher'
+    inputs.files new File(originalDir, 'game-lib.jar'), fileTree(new File(originalDir, 'libs')) { include '*.jar' }, fileTree(originalDir) { include '*.dll' }
+    inputs.files configurations.bundled, sourceSets.main.output, sourceSets.patcher.output
+    outputs.file runtimeJar
+    doFirst {
+        args = [originalDir.absolutePath, runtimeJar.get().asFile.absolutePath,
+                sourceSets.main.output.classesDirs.asPath] + configurations.bundled.files.collect { it.absolutePath }
+    }
+}
+
+tasks.register('bundleGame', Jar) {
+    dependsOn bootstrapClasses, patchGame, 'prepareJava17'
+    archiveFileName = 'game-lib.jar'
+    destinationDirectory = layout.projectDirectory.dir('dist')
+    from sourceSets.bootstrap.output
+    from(runtimeJar) { into 'runtime' }
+    from(jreArchive) { into 'runtime'; rename { 'java17.zip' } }
+    manifest { attributes 'Main-Class': 'kim.der.relaycn.rwforlwjglc.bootstrap.Launcher' }
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    doFirst { if (!jreArchive.isFile()) throw new GradleException('缺少 Java 17 JRE ZIP，请指定 -PjreArchive=...') }
+}
+tasks.named('jar') {
+    archiveFileName = 'adapter.jar'
+    destinationDirectory = layout.buildDirectory.dir('intermediates')
+}
+tasks.named('assemble') { dependsOn 'bundleGame' }
+
+tasks.register('verifyLinkage', JavaExec) {
+    dependsOn 'patchGame'
+    classpath = sourceSets.patcher.runtimeClasspath
+    mainClass = 'kim.der.relaycn.rwforlwjglc.patch.LinkageAudit'
+    args runtimeJar.get().asFile.absolutePath
+}
+tasks.named('bundleGame') { dependsOn 'verifyLinkage' }
+
+tasks.register('verifyBytecode', JavaExec) {
+    dependsOn 'patchGame', 'prepareJava17'
+    executable = java17.get()
+    classpath = sourceSets.patcher.runtimeClasspath
+    mainClass = 'kim.der.relaycn.rwforlwjglc.patch.BytecodeAudit'
+    args runtimeJar.get().asFile.absolutePath
+    jvmArgs '-Xverify:all'
+}
+tasks.named('bundleGame') { dependsOn 'verifyBytecode', 'test' }
+
+sourceSets {
+    nativeTest {
+        compileClasspath = files(runtimeJar).builtBy(tasks.named('patchGame'))
+        runtimeClasspath = output + files(runtimeJar)
+    }
+}
+tasks.register('nativeSmoke', JavaExec) {
+    dependsOn 'patchGame', 'nativeTestClasses', 'prepareJava17'
+    executable = java17.get()
+    classpath = sourceSets.nativeTest.runtimeClasspath
+    mainClass = 'kim.der.relaycn.rwforlwjglc.verify.NativeSmoke'
+    if (providers.gradleProperty('testOpenGL').isPresent()) {
+        systemProperty 'rw.openglLibrary', file(providers.gradleProperty('testOpenGL').get()).absolutePath
+    }
+    if (providers.gradleProperty('testNullAudio').getOrElse('false') == 'true') {
+        environment 'ALSOFT_DRIVERS', 'null'
+    }
+}
+
+tasks.register('copyTestGame') {
+    dependsOn 'bundleGame'
+    doLast {
+        def destination = layout.projectDirectory.dir('.cache/test-game').asFile
+        if (destination.canonicalFile.toPath().startsWith(originalDir.canonicalFile.toPath())) throw new GradleException('测试目录不能位于原版目录内')
+        copy { from originalDir; into destination; exclude 'game-lib.jar', 'jvm/**', 'jvm64/**', 'cache/**', 'replays/**', 'saves/**', 'lastrun.log' }
+        copy { from tasks.named('bundleGame').get().archiveFile; into destination }
+    }
+}
