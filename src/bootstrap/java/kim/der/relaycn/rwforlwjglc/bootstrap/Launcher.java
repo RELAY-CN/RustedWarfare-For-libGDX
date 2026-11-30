@@ -26,26 +26,30 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 public final class Launcher {
-    private static final String NATIVE_PREFIX = "natives/windows-x64/";
-
     private Launcher() {}
 
     public static void main(String[] args) throws Exception {
-        if (!System.getProperty("os.name").startsWith("Windows")) {
-            throw new IllegalStateException("This build includes the Windows x64 Java 17 runtime.");
-        }
+        boolean windows = System.getProperty("os.name").startsWith("Windows");
         Path jar = Paths.get(Launcher.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toRealPath();
         String fingerprint = digest(jar);
-        String localAppData = System.getenv("LOCALAPPDATA");
-        Path cache = Paths.get(localAppData != null ? localAppData : System.getProperty("java.io.tmpdir"),
+        String cacheHome = System.getenv(windows ? "LOCALAPPDATA" : "XDG_CACHE_HOME");
+        Path cache = Paths.get(cacheHome != null ? cacheHome : Paths.get(System.getProperty("user.home"), ".cache").toString(),
                 "RustedWarfare-LWJGL3", fingerprint);
         Files.createDirectories(cache);
-        Path java;
-        try (JarFile bundle = new JarFile(jar.toFile())) {
-            String hash = bundle.getManifest().getMainAttributes().getValue("RW-JRE-SHA256");
-            java = installJava(bundle, jar.getParent(), hash);
-        }
         Path payload = cache.resolve("game-runtime.jar");
+        Path java;
+        String target;
+        try (JarFile bundle = new JarFile(jar.toFile())) {
+            target = bundle.getManifest().getMainAttributes().getValue("RW-Target");
+            if (target == null || !target.startsWith(windows ? "windows-" : "linux-")
+                    || (!windows && !System.getProperty("os.name").startsWith("Linux"))) {
+                throw new IOException("Cannot run " + target + " on " + System.getProperty("os.name"));
+            }
+            String jreHash = bundle.getManifest().getMainAttributes().getValue("RW-JRE-SHA256");
+            java = jreHash == null ? systemJava(jar.getParent(), windows ? "java.exe" : "java")
+                    : installJava(bundle, jar.getParent(), jreHash);
+        }
+        String nativePrefix = "natives/" + target + "/";
         // 同一版本的两个启动器共用缓存，拿到锁后再检查解压标记。
         try (FileChannel lockChannel = FileChannel.open(cache.resolve("install.lock"),
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE); FileLock lock = lockChannel.lock()) {
@@ -57,8 +61,8 @@ public final class Launcher {
                     Enumeration<JarEntry> entries = runtime.entries();
                     while (entries.hasMoreElements()) {
                         JarEntry entry = entries.nextElement();
-                        if (entry.getName().startsWith(NATIVE_PREFIX) && !entry.isDirectory()) {
-                            String name = entry.getName().substring(NATIVE_PREFIX.length());
+                        if (entry.getName().startsWith(nativePrefix) && !entry.isDirectory()) {
+                            String name = entry.getName().substring(nativePrefix.length());
                             copy(runtime.getInputStream(entry), safeResolve(cache.resolve("natives"), name));
                         }
                     }
@@ -68,16 +72,18 @@ public final class Launcher {
         }
         List<String> command = new ArrayList<>();
         command.add(java.toString());
+        command.add("--enable-native-access=ALL-UNNAMED");
         command.add("-Xms128m");
-        command.add("-Xmx" + System.getProperty("rw.heap", "2048m"));
+        command.add("-Xmx" + System.getProperty("rw.heap", target.endsWith("-x86") ? "768m" : "2048m"));
         command.add("-XX:+UseG1GC");
         command.add("-Dfile.encoding=UTF-8");
         command.add("-Djava.net.preferIPv4Stack=true");
         command.add("-Djava.library.path=" + cache.resolve("natives"));
         command.add("-Drw.nativeDir=" + cache.resolve("natives"));
+        command.add("-Drw.target=" + target);
         // 堆大小和 DLL 路径已单独设置，其他 rw.* 属性传给游戏进程。
         for (String key : System.getProperties().stringPropertyNames()) {
-            if (key.startsWith("rw.") && !key.equals("rw.nativeDir") && !key.equals("rw.heap")) {
+            if (key.startsWith("rw.") && !key.equals("rw.nativeDir") && !key.equals("rw.heap") && !key.equals("rw.target")) {
                 command.add("-D" + key + "=" + System.getProperty(key));
             }
         }
@@ -86,8 +92,9 @@ public final class Launcher {
         command.add("com.corrodinggames.rts.java.Main");
         Collections.addAll(command, args);
         ProcessBuilder builder = new ProcessBuilder(command).inheritIO();
-        String path = cache.resolve("natives") + File.pathSeparator + builder.environment().get("PATH");
-        builder.environment().put("PATH", path);
+        String searchPath = windows ? "PATH" : "LD_LIBRARY_PATH";
+        String previous = builder.environment().get(searchPath);
+        builder.environment().put(searchPath, cache.resolve("natives") + (previous == null ? "" : File.pathSeparator + previous));
         final Process game = builder.start();
         Thread shutdown = new Thread(() -> {
             if (game.isAlive()) {
@@ -98,6 +105,48 @@ public final class Launcher {
         int exit = game.waitFor();
         Runtime.getRuntime().removeShutdownHook(shutdown);
         System.exit(exit);
+    }
+
+    private static Path systemJava(Path gameDir, String executable) throws IOException {
+        Path current = Paths.get(System.getProperty("java.home"), "bin", executable);
+        if (isExternalJava(current, gameDir)) {
+            return current;
+        }
+        // 原版 EXE 会用游戏的 JVM 启动引导层。游戏进程另从系统环境选 Java。
+        String home = System.getenv("JAVA_HOME");
+        if (home != null && !home.isEmpty()) {
+            Path java = Paths.get(home, "bin", executable);
+            if (isExternalJava(java, gameDir)) {
+                return java;
+            }
+        }
+        String path = System.getenv("PATH");
+        if (path != null) {
+            for (String directory : path.split(File.pathSeparator)) {
+                if (directory.isEmpty()) {
+                    continue;
+                }
+                Path java = Paths.get(directory.replace("\"", ""), executable);
+                if (java.isAbsolute() && isExternalJava(java, gameDir)) {
+                    return java;
+                }
+            }
+        }
+        throw new IOException("Set JAVA_HOME to a system JDK/JRE 17 or newer for this architecture, or add it to PATH.");
+    }
+
+    private static boolean isExternalJava(Path java, Path gameDir) throws IOException {
+        if (!Files.isRegularFile(java)) {
+            return false;
+        }
+        Path executable = java.toRealPath();
+        for (String name : new String[]{"jvm", "jvm64", "jvm-linux", "jvm_17"}) {
+            Path bundled = gameDir.resolve(name);
+            if (Files.isDirectory(bundled) && executable.startsWith(bundled.toRealPath())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Path installJava(JarFile bundle, Path gameDir, String hash) throws IOException {

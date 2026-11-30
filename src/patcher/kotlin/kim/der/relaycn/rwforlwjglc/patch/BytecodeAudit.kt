@@ -12,7 +12,6 @@ import java.util.jar.JarFile
 object BytecodeAudit {
     @JvmStatic
     fun main(args: Array<String>) {
-        check(Runtime.version().feature() == 17) { "Bytecode audit must run on Java 17" }
         val path = Path.of(args.single())
         JarFile(path.toFile()).use { jar ->
             URLClassLoader(arrayOf(path.toUri().toURL()), ClassLoader.getPlatformClassLoader()).use { loader ->
@@ -32,7 +31,9 @@ object BytecodeAudit {
                     type.declaredConstructors
                     type.declaredFields
                 }
-                println("Java 17 bytecode verification passed: ${patched.size} patched classes")
+                println(
+                    "Java ${Runtime.version().feature()} bytecode verification passed: ${patched.size} patched classes",
+                )
             }
         }
     }

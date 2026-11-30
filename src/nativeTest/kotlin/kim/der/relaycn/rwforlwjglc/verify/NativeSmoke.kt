@@ -122,7 +122,7 @@ object NativeSmoke {
         } finally {
             Display.destroy()
         }
-        println("Java 17 native smoke passed")
+        println("Java ${Runtime.version().feature()} native smoke passed")
     }
 
     private fun verifyCapabilities() {

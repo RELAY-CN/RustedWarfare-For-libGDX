@@ -3,6 +3,7 @@ package kim.der.relaycn.rwforlwjglc.runtime
 import com.LibRocket
 import kim.der.relaycn.rwforlwjglc.compat.Display
 import org.lwjgl.system.Configuration
+import org.lwjgl.system.Platform
 import java.io.Closeable
 import java.io.IOException
 import java.io.UncheckedIOException
@@ -20,7 +21,11 @@ object RuntimeFixes {
 
     @JvmStatic
     fun initialize() {
-        check(Runtime.version().feature() == 17) { "Run game-lib.jar with its bundled Java 17 runtime" }
+        check(Runtime.version().feature() >= 17) { "The game requires Java 17 or newer" }
+        System.getProperty("rw.target")?.let { target ->
+            val current = "${Platform.get().name.lowercase()}-${Platform.getArchitecture().name.lowercase()}"
+            check(target == current) { "This JAR targets $target but the selected JVM is $current" }
+        }
         System.getProperty("rw.openglLibrary")?.let { library ->
             val gallium = Path.of(library).resolveSibling("libgallium_wgl.dll")
             if (Files.isRegularFile(gallium)) {
@@ -30,7 +35,9 @@ object RuntimeFixes {
             Configuration.OPENGL_LIBRARY_NAME.set(library)
             println("[LWJGL3] Explicit OpenGL library: $library")
         }
-        println("[LWJGL3] ASM-Framework patches active; Java 17 runtime")
+        println(
+            "[LWJGL3] ASM-Framework patches active; Java ${Runtime.version()} at ${System.getProperty("java.home")}",
+        )
     }
 
     @JvmStatic
