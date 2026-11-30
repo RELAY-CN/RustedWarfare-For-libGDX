@@ -12,12 +12,13 @@ object DesktopFrameBindings {
     private const val CONTAINER = "com/corrodinggames/rts/java/b"
     private const val ROOT = "com/corrodinggames/librocket/scripts/Root"
     private const val ELEMENT = "com/Element"
+    private const val ROCKET = "com/LibRocket"
     private const val FIXES = "kim/der/relaycn/rwforlwjglc/runtime/RuntimeFixes"
     private const val MENU = "kim/der/relaycn/rwforlwjglc/runtime/SettingsMenu"
     private const val DISPLAY = "kim/der/relaycn/rwforlwjglc/compat/Display"
 
     fun apply(type: String, bytes: ByteArray): ByteArray {
-        if (type != CONTAINER && type != ROOT && type != ELEMENT) {
+        if (type != CONTAINER && type != ROOT && type != ELEMENT && type != ROCKET) {
             return bytes
         }
         val node = ClassNode()
@@ -25,6 +26,7 @@ object DesktopFrameBindings {
         when (type) {
             CONTAINER -> moveFrameLimit(node)
             ELEMENT -> pruneFocusSearch(node)
+            ROCKET -> guardExtraRender(node)
             ROOT -> patchSettings(node)
         }
         return ClassWriter(0).also { node.accept(it) }.toByteArray()
@@ -54,6 +56,17 @@ object DesktopFrameBindings {
                 "(Lcom/Element;)Lcom/Element;",
                 false,
             ),
+        )
+    }
+
+    private fun guardExtraRender(node: ClassNode) {
+        val update = node.methods.single { it.name == "postUpdate" && it.desc == "()V" }
+        val render = update.instructions.filterIsInstance<MethodInsnNode>().single {
+            it.owner == ROCKET && it.name == "render" && it.desc == "()V"
+        }
+        update.instructions.set(
+            render,
+            MethodInsnNode(INVOKESTATIC, FIXES, "renderVisibleUi", "(Lcom/LibRocket;)V", false),
         )
     }
 

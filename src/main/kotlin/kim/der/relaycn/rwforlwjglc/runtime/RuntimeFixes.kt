@@ -74,6 +74,14 @@ object RuntimeFixes {
     fun focusedChild(child: Element): Element? = if (child.isFocused) child.topLevelFocusedElement else null
 
     @JvmStatic
+    fun renderVisibleUi(rocket: LibRocket) {
+        // 关掉最后一个文档后仍要 update 以释放原生节点，此时没有可以绘制的菜单或弹窗。
+        if (rocket !is com.corrodinggames.librocket.b || !rocket.b()) {
+            rocket.render()
+        }
+    }
+
+    @JvmStatic
     fun updateIme(target: Any) {
         if (Platform.get() != Platform.WINDOWS) {
             return
