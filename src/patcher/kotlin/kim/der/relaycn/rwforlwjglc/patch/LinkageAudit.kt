@@ -31,7 +31,8 @@ object LinkageAudit {
         var count = 0
         for (type in classes.values) {
             if (!type.name.startsWith("com/") && !type.name.startsWith("org/newdawn/") &&
-                !type.name.startsWith("org/lwjgl/util/") && !type.name.startsWith("kim/der/relaycn/rwforlwjglc/")
+                !type.name.startsWith("org/lwjgl/util/") && !type.name.startsWith("kim/der/relaycn/rwforlwjglc/") &&
+                !type.name.startsWith("kim/der/relaycn/rwframework/")
             ) {
                 continue
             }
@@ -60,7 +61,8 @@ object LinkageAudit {
     }
 
     private fun binding(owner: String) =
-        owner.startsWith("org/lwjgl/") || owner.startsWith("kim/der/relaycn/rwforlwjglc/compat/")
+        owner.startsWith("org/lwjgl/") || owner.startsWith("kim/der/relaycn/rwforlwjglc/compat/") ||
+            owner.startsWith("kim/der/relaycn/rwframework/")
 
     private fun methodExists(
         classes: Map<String, ClassNode>,

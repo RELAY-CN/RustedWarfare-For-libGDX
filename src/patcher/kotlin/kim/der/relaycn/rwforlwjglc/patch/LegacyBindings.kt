@@ -7,8 +7,6 @@ import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.commons.ClassRemapper
 import org.objectweb.asm.commons.Remapper
-import org.objectweb.asm.tree.ClassNode
-import org.objectweb.asm.tree.FieldInsnNode
 
 /** 将原版桌面代码中的 LWJGL 2 类型和方法描述符改写为 LWJGL 3 调用。 */
 object LegacyBindings {
@@ -30,35 +28,6 @@ object LegacyBindings {
     }
     private const val RESOURCE_TYPE = "com/corrodinggames/rts/java/s"
     private const val RESOURCE_LIST = "kim/der/relaycn/rwforlwjglc/runtime/WeakResourceList"
-
-    fun stripUnusedMixinFields(bytes: ByteArray): ByteArray {
-        val node = ClassNode()
-        ClassReader(bytes).accept(node, 0)
-        val changed = node.fields.removeIf { field ->
-            if (!field.name.startsWith("\$asmInstance\$") ||
-                !field.desc.startsWith("Lkim/der/relaycn/rwforlwjglc/patch/")
-            ) {
-                false
-            } else {
-                // 内联后的 handler 不应再引用补丁类，打包前移除框架生成的空字段。
-                for (method in node.methods) {
-                    for (instruction in method.instructions) {
-                        check(
-                            instruction !is FieldInsnNode || instruction.owner != node.name ||
-                                instruction.name != field.name,
-                        ) {
-                            "Build-only mixin escaped into runtime: ${node.name}.${field.name}"
-                        }
-                    }
-                }
-                true
-            }
-        }
-        if (!changed) {
-            return bytes
-        }
-        return ClassWriter(0).also { node.accept(it) }.toByteArray()
-    }
 
     fun remap(bytes: ByteArray): ByteArray {
         val reader = ClassReader(bytes)
