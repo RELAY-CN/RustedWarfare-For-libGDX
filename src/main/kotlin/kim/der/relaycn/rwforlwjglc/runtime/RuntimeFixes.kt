@@ -60,6 +60,15 @@ object RuntimeFixes {
     }
 
     @JvmStatic
+    fun prepareChatFont(target: Any) {
+        val document = (target as LibRocket).activeDocument ?: return
+        if (document.documentPath == "battleroom.rml") {
+            // libRocket 在文本框首次布局时就要拿到能画中文字的字体。
+            document.findByClassName("textinputUnicodeWrap")?.compareAndAddClass("unicodeWasTyped")
+        }
+    }
+
+    @JvmStatic
     fun updateIme(target: Any) {
         if (Platform.get() != Platform.WINDOWS) {
             return

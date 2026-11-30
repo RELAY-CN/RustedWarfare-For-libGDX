@@ -54,6 +54,7 @@ object GamePatcher {
         AsmRegistry.register(StartupMixin::class.java)
         AsmRegistry.register(AudioCloseMixin::class.java)
         AsmRegistry.register(UiFrameMixin::class.java)
+        AsmRegistry.register(BattleroomFontMixin::class.java)
         AsmRegistry.register(TextureMixin::class.java)
         val processor = AsmProcessor()
         URLClassLoader(originals.map { it.toUri().toURL() }.toTypedArray(), javaClass.classLoader).use { hierarchy ->
