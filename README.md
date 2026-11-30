@@ -26,8 +26,6 @@
 | Windows x86 | `game-lib-windows-x86.jar` | 系统的 32 位 Java 17 或更高版本 |
 | Linux x64 | `game-lib-linux-x64.jar` | 系统的 x86-64 Java 17 或更高版本 |
 
-Linux x86 留有构建入口。已知的 1.15 Linux 发行包只有 64 位 Rocket，LWJGL 3.4.3 也没有发布 Linux i386 原生库，现阶段没有可用的 32 位 Linux 包。
-
 ## 安装
 
 1. 复制一份完整的游戏目录，备份其中的 `game-lib.jar`。

@@ -85,16 +85,15 @@ configurations {
 
 def modules = ['lwjgl', 'lwjgl-glfw', 'lwjgl-opengl', 'lwjgl-openal', 'lwjgl-stb']
 def targets = ['windows-x64': 'natives-windows', 'windows-x86': 'natives-windows-x86',
-               'linux-x64': 'natives-linux', 'linux-x86': null]
+               'linux-x64': 'natives-linux']
 def platformLibraries = targets.collectEntries { target, classifier ->
     def libraries = configurations.create(target.replace('-', '') + 'Natives')
-    if (classifier != null) {
-        modules.each { dependencies.add(libraries.name, "org.lwjgl:${it}:3.4.3:${classifier}") { transitive = false } }
-    }
+    modules.each { dependencies.add(libraries.name, "org.lwjgl:${it}:3.4.3:${classifier}") { transitive = false } }
     [(target): libraries]
 }
 def testTarget = (System.getProperty('os.name').startsWith('Windows') ? 'windows-' : 'linux-') +
         (System.getProperty('sun.arch.data.model') == '32' ? 'x86' : 'x64')
+if (!targets.containsKey(testTarget)) throw new GradleException("No native test libraries for $testTarget")
 configurations.testRuntimeOnly.extendsFrom platformLibraries[testTarget]
 configurations.portableTestImplementation.extendsFrom configurations.patcherImplementation, configurations.testImplementation
 configurations.portableTestRuntimeOnly.extendsFrom configurations.testRuntimeOnly
@@ -154,14 +153,13 @@ def configureGameJar = { Jar task, payload, String target ->
 }
 def buildAll = tasks.register('buildAll') {
     group = 'build'
-    description = 'Build Windows and Linux x86/x64 game bundles.'
+    description = 'Build game bundles for Windows x64, Windows x86 and Linux x64.'
 }
-targets.each { target, classifier ->
+targets.keySet().each { target ->
     def suffix = target.split('-').collect { it.capitalize() }.join()
     def primary = target == 'windows-x64'
     def payload = primary ? runtimeJar : layout.buildDirectory.file("runtime/$target/game-runtime.jar")
     def nativeDir = file(providers.gradleProperty("nativeDir${suffix}").orElse(originalPath).getOrElse("libs/natives/$target"))
-    def lwjgl32 = providers.gradleProperty('linuxX86LwjglDir').map { file(it) }
     def patch = tasks.register(primary ? 'patchGame' : "patchGame${suffix}", JavaExec) {
         dependsOn classes, patcherClasses
         classpath = sourceSets.patcher.runtimeClasspath
@@ -169,13 +167,12 @@ targets.each { target, classifier ->
         inputs.property 'target', target
         inputs.files new File(originalDir, 'game-lib.jar'), fileTree(new File(originalDir, 'libs')) { include '*.jar' }
         inputs.files fileTree(nativeDir) { include '*.dll', '*.so', '*.so.*' }, platformLibraries[target]
-        if (target == 'linux-x86' && lwjgl32.present) inputs.dir lwjgl32
         inputs.files configurations.bundled, sourceSets.main.output, sourceSets.patcher.output
         outputs.file payload
         outputs.file payload.map { it.asFile.toPath().resolveSibling('patches.txt').toFile() }
         doFirst {
             args = [originalDir.absolutePath, payload.get().asFile.absolutePath, sourceSets.main.output.classesDirs.asPath,
-                    target, nativeDir.absolutePath, target == 'linux-x86' && lwjgl32.present ? lwjgl32.get().absolutePath : ''] +
+                    target, nativeDir.absolutePath] +
                     (configurations.bundled.files + platformLibraries[target].files).collect { it.absolutePath }
         }
     }

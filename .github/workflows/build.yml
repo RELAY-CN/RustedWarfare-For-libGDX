@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       build_all:
-        description: Build Windows and Linux for x86 and x64
+        description: Build Windows x64, Windows x86 and Linux x64
         type: boolean
         default: false
 
@@ -35,7 +35,7 @@ jobs:
           $expected = @('game-lib.jar', 'game-lib-system-java.jar')
           if ($env:BUILD_ALL -eq 'true') {
             $gradleArgs = @('--continue', 'check', 'buildAll', '--stacktrace')
-            $expected += 'game-lib-windows-x86.jar', 'game-lib-linux-x64.jar', 'game-lib-linux-x86.jar'
+            $expected += 'game-lib-windows-x86.jar', 'game-lib-linux-x64.jar'
           }
           if ($env:INPUTS_URL) {
             $archive = Join-Path $env:RUNNER_TEMP 'game-inputs.zip'
@@ -44,7 +44,7 @@ jobs:
             Expand-Archive -LiteralPath $archive -DestinationPath $inputsDir
             $gradleArgs += "-PoriginalDir=$inputsDir/windows"
             if ($env:BUILD_ALL -eq 'true') {
-              $gradleArgs += "-PnativeDirLinuxX64=$inputsDir/linux-x64", "-PnativeDirLinuxX86=$inputsDir/linux-x86", "-PlinuxX86LwjglDir=$inputsDir/lwjgl-linux-x86"
+              $gradleArgs += "-PnativeDirLinuxX64=$inputsDir/linux-x64"
             }
           }
           gradle @gradleArgs
@@ -88,12 +88,5 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           path: dist/game-lib-linux-x64.jar
-          archive: false
-          if-no-files-found: error
-      - name: Upload Linux x86
-        if: ${{ !cancelled() && inputs.build_all && (success() || hashFiles('dist/game-lib-linux-x86.jar') != '') }}
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          path: dist/game-lib-linux-x86.jar
           archive: false
           if-no-files-found: error
