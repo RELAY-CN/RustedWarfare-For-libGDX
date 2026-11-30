@@ -21,8 +21,7 @@ Get-FileHash "D:/Games/Rusted Warfare/game-lib.jar" -Algorithm SHA256
 | `bundleSystemJava` | `game-lib-system-java.jar`，Windows x64 |
 | `bundleWindowsX86` | `game-lib-windows-x86.jar` |
 | `bundleLinuxX64` | `game-lib-linux-x64.jar` |
-| `bundleLinuxX86` | 输入齐全时生成 `game-lib-linux-x86.jar` |
-| `buildAll` | 上述四个平台的内置版或系统版 |
+| `buildAll` | Windows x64 内置版和系统版、Windows x86 系统版、Linux x64 系统版 |
 
 内置版会从 Adoptium 下载 Temurin 17.0.21.1+2 的 Windows x64 JRE。已有依赖缓存时，可以用本地 JRE ZIP 离线构建。ZIP 的 SHA-256 为 `739d8f2fd286dc2736d55cc8c9260980baefd275ad48cda242335bb0f08e0795`。
 
@@ -30,19 +29,11 @@ Get-FileHash "D:/Games/Rusted Warfare/game-lib.jar" -Algorithm SHA256
 gradle --offline bundleGame "-PoriginalDir=D:/Games/Rusted Warfare" "-PjreArchive=D:/Downloads/OpenJDK17U-jre_x64_windows_hotspot_17.0.21.1_2.zip"
 ```
 
-Windows x86 和 Linux x64 的依赖也已放在仓库中，可以一起构建。
+Windows x86 和 Linux x64 的依赖也已放在仓库中。以下命令一次生成全部四个 JAR。
 
 ```powershell
-gradle bundleWindowsX86 bundleLinuxX64
+gradle buildAll
 ```
-
-Linux x86 需要 i386 版的 `librocketConnector.so`、`libRocketCore.so.1`、`libRocketControls.so.1` 和 `libRocketDebugger.so.1`。还需要与 LWJGL 3.4.3 对应的 i386 版 `liblwjgl.so`、`libglfw.so`、`liblwjgl_opengl.so`、`libopenal.so` 和 `liblwjgl_stb.so`。已知 Linux 发行包里的 Rocket 都是 ELF64，只有 Steam 库提供了 i386 版本。构建器读取 ELF 头验证架构，缺库时会报出文件名。
-
-```powershell
-gradle --continue buildAll "-PoriginalDir=D:/Games/Rusted Warfare" "-PnativeDirLinuxX64=D:/Games/RW-Linux" "-PnativeDirLinuxX86=D:/Games/RW-Linux-i386" "-PlinuxX86LwjglDir=D:/Deps/lwjgl-i386"
-```
-
-`--continue` 让其他平台在某一目标失败后继续构建，整条命令仍会返回失败。
 
 ## GitHub Actions
 
@@ -53,15 +44,13 @@ gradle --continue buildAll "-PoriginalDir=D:/Games/Rusted Warfare" "-PnativeDirL
 | `game-lib-runtime_win-x64.jar` | `dist/game-lib.jar` |
 | `game-lib_win-x64.jar` | `dist/game-lib-system-java.jar` |
 
-手动运行也默认构建 Windows x64。在 **Actions → Build → Run workflow** 中勾选 `build_all` 可同时构建 Windows x86、Linux x64 和 Linux x86，各平台的 JAR 单独上传。Linux i386 缺库时该次运行会失败，其他已生成的包仍可下载。
+手动运行也默认构建 Windows x64。在 **Actions → Build → Run workflow** 中勾选 `build_all`，还会构建 Windows x86 和 Linux x64，四个 JAR 分别上传。
 
-如需替换仓库里的依赖，例如测试补齐了 Linux i386 库的构建，可设置 Actions secret `RW_BUILD_INPUTS_URL`，指向包含以下目录的 ZIP。
+如需替换仓库里的依赖，可设置 Actions secret `RW_BUILD_INPUTS_URL`，指向包含以下目录的 ZIP。
 
 ```text
 windows/             game-lib.jar、libs/ 和原版 DLL
 linux-x64/           Linux x64 的游戏原生库
-linux-x86/           Linux i386 的游戏原生库
-lwjgl-linux-x86/     LWJGL 3.4.3 的五个 i386 原生库
 ```
 
 自定义依赖包用于默认构建时只需 `windows/`。

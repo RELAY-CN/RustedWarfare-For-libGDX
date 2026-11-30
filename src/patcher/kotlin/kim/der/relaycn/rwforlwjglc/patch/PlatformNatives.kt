@@ -7,15 +7,7 @@ import java.nio.file.Path
 
 /** 原版目录混放了两种位数的 Steam 和 Rocket 库，文件名不足以区分架构。 */
 object PlatformNatives {
-    private val linuxLwjgl = mapOf(
-        "liblwjgl.so" to "org/lwjgl",
-        "libglfw.so" to "org/lwjgl/glfw",
-        "libopenal.so" to "org/lwjgl/openal",
-        "liblwjgl_opengl.so" to "org/lwjgl/opengl",
-        "liblwjgl_stb.so" to "org/lwjgl/stb",
-    )
-
-    fun collect(target: String, directory: Path, lwjglDirectory: Path?, entries: MutableMap<String, ByteArray>) {
+    fun collect(target: String, directory: Path, entries: MutableMap<String, ByteArray>) {
         val required = when (target) {
             "windows-x64" -> listOf("rocketConnector64.dll", "librocket64.dll", "freetype.dll")
             "windows-x86" -> listOf(
@@ -28,7 +20,7 @@ object PlatformNatives {
                 "freetype6.dll",
                 "zlib1.dll",
             )
-            "linux-x64", "linux-x86" -> listOf(
+            "linux-x64" -> listOf(
                 "librocketConnector.so",
                 "libRocketCore.so.1",
                 "libRocketControls.so.1",
@@ -58,14 +50,6 @@ object PlatformNatives {
         }
         val missing = required.filter { prefix + it !in entries }
         check(missing.isEmpty()) { "Missing $target game natives in $directory: ${missing.joinToString()}" }
-        if (target == "linux-x86") {
-            val source = requireNotNull(lwjglDirectory) { "Set -PlinuxX86LwjglDir to the LWJGL 3.4.3 i386 libraries" }
-            for ((name, module) in linuxLwjgl) {
-                val bytes = Files.readAllBytes(source.resolve(name))
-                check(architecture(bytes) == target) { "Expected ELF i386: ${source.resolve(name)}" }
-                entries["linux/x86/$module/$name"] = bytes
-            }
-        }
     }
 
     private fun architecture(bytes: ByteArray): String? {
@@ -74,11 +58,7 @@ object PlatformNatives {
         }
         val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         if (header.getInt(0) == 0x464c457f && bytes[5].toInt() == 1) {
-            return when {
-                bytes[4].toInt() == 1 && header.getShort(18).toInt() == 3 -> "linux-x86"
-                bytes[4].toInt() == 2 && header.getShort(18).toInt() == 62 -> "linux-x64"
-                else -> null
-            }
+            return if (bytes[4].toInt() == 2 && header.getShort(18).toInt() == 62) "linux-x64" else null
         }
         if (header.getShort(0).toInt() != 0x5a4d) {
             return null
