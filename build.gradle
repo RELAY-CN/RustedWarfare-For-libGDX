@@ -131,7 +131,7 @@ tasks.register('bundleGame', Jar) {
     from sourceSets.bootstrap.output
     from(runtimeJar) { into 'runtime' }
     from(jreArchive) { into 'runtime'; rename { 'java17.zip' } }
-    manifest { attributes 'Main-Class': 'kim.der.relaycn.rwforlwjglc.bootstrap.Launcher' }
+    manifest { attributes 'Main-Class': 'kim.der.relaycn.rwforlwjglc.bootstrap.Launcher', 'RW-JRE-SHA256': jreSha256 }
     preserveFileTimestamps = false
     reproducibleFileOrder = true
     doFirst { if (!jreArchive.isFile()) throw new GradleException('缺少 Java 17 JRE ZIP，请指定 -PjreArchive=...') }
@@ -184,7 +184,7 @@ tasks.register('copyTestGame') {
     doLast {
         def destination = layout.projectDirectory.dir('.cache/test-game').asFile
         if (destination.canonicalFile.toPath().startsWith(originalDir.canonicalFile.toPath())) throw new GradleException('测试目录不能位于原版目录内')
-        copy { from originalDir; into destination; exclude 'game-lib.jar', 'jvm/**', 'jvm64/**', 'cache/**', 'replays/**', 'saves/**', 'lastrun.log' }
+        copy { from originalDir; into destination; exclude 'game-lib.jar', 'jvm/**', 'jvm64/**', 'jvm_17/**', 'cache/**', 'replays/**', 'saves/**', 'lastrun.log' }
         copy { from tasks.named('bundleGame').get().archiveFile; into destination }
     }
 }

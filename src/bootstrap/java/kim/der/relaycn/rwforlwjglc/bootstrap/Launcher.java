@@ -8,7 +8,9 @@ import java.io.OutputStream;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
@@ -32,13 +34,17 @@ public final class Launcher {
         if (!System.getProperty("os.name").startsWith("Windows")) {
             throw new IllegalStateException("This build includes the Windows x64 Java 17 runtime.");
         }
-        Path jar = Paths.get(Launcher.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        Path jar = Paths.get(Launcher.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toRealPath();
         String fingerprint = digest(jar);
         String localAppData = System.getenv("LOCALAPPDATA");
         Path cache = Paths.get(localAppData != null ? localAppData : System.getProperty("java.io.tmpdir"),
                 "RustedWarfare-LWJGL3", fingerprint);
         Files.createDirectories(cache);
-        Path java = cache.resolve("jre/bin/java.exe");
+        Path java;
+        try (JarFile bundle = new JarFile(jar.toFile())) {
+            String hash = bundle.getManifest().getMainAttributes().getValue("RW-JRE-SHA256");
+            java = installJava(bundle, jar.getParent(), hash);
+        }
         Path payload = cache.resolve("game-runtime.jar");
         // 同一版本的两个启动器共用缓存，拿到锁后再检查解压标记。
         try (FileChannel lockChannel = FileChannel.open(cache.resolve("install.lock"),
@@ -46,7 +52,6 @@ public final class Launcher {
             if (!Files.isRegularFile(cache.resolve("ready"))) {
                 try (JarFile bundle = new JarFile(jar.toFile())) {
                     copy(bundle.getInputStream(bundle.getJarEntry("runtime/game-runtime.jar")), payload);
-                    unzipJre(bundle.getInputStream(bundle.getJarEntry("runtime/java17.zip")), cache.resolve("jre"));
                 }
                 try (JarFile runtime = new JarFile(payload.toFile())) {
                     Enumeration<JarEntry> entries = runtime.entries();
@@ -57,9 +62,6 @@ public final class Launcher {
                             copy(runtime.getInputStream(entry), safeResolve(cache.resolve("natives"), name));
                         }
                     }
-                }
-                if (!Files.isRegularFile(java)) {
-                    throw new IOException("Java 17 archive has no bin/java.exe");
                 }
                 Files.write(cache.resolve("ready"), fingerprint.getBytes(StandardCharsets.UTF_8));
             }
@@ -96,6 +98,50 @@ public final class Launcher {
         int exit = game.waitFor();
         Runtime.getRuntime().removeShutdownHook(shutdown);
         System.exit(exit);
+    }
+
+    private static Path installJava(JarFile bundle, Path gameDir, String hash) throws IOException {
+        Path root = gameDir.resolve("jvm_17");
+        Files.createDirectories(root);
+        if (!root.toRealPath().equals(root)) {
+            throw new IOException("Expected a local JVM directory, found a link: " + root);
+        }
+        Path executable = root.resolve("bin/java.exe");
+        Path ready = root.resolve(".rw-ready");
+        Path installing = root.resolve(".rw-installing");
+        Path lockFile = root.resolve(".rw-install.lock");
+        try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             FileLock lock = channel.lock()) {
+            if (matches(ready, hash) && Files.isRegularFile(executable)) {
+                return executable;
+            }
+            // 中断的解压可在原地继续。已有的其他 Java 安装交给用户决定是否换掉。
+            if (!matches(installing, hash) && !matches(ready, hash)) {
+                try (DirectoryStream<Path> files = Files.newDirectoryStream(root)) {
+                    for (Path file : files) {
+                        if (!file.equals(lockFile)) {
+                            throw new IOException("Move the existing JVM directory before installing: " + root);
+                        }
+                    }
+                }
+            }
+            Files.write(installing, hash.getBytes(StandardCharsets.US_ASCII));
+            JarEntry archive = bundle.getJarEntry("runtime/java17.zip");
+            if (archive == null) {
+                throw new IOException("Missing bundled runtime/java17.zip");
+            }
+            unzipJre(bundle.getInputStream(archive), root);
+            if (!Files.isRegularFile(executable)) {
+                throw new IOException("Java 17 archive has no bin/java.exe");
+            }
+            Files.move(installing, ready, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        return executable;
+    }
+
+    private static boolean matches(Path marker, String hash) throws IOException {
+        return Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)
+                && hash.equals(new String(Files.readAllBytes(marker), StandardCharsets.US_ASCII));
     }
 
     private static void unzipJre(InputStream source, Path root) throws IOException {
