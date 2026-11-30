@@ -24,8 +24,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
-      - name: Compile launcher and test adapters
-        run: gradle portableCheck --stacktrace
       - name: Build game bundles
         shell: pwsh
         env:
@@ -33,26 +31,30 @@ jobs:
           BUILD_ALL: ${{ inputs.build_all }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not $env:INPUTS_URL) {
-            if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
-              throw 'Set RW_BUILD_INPUTS_URL before building game bundles. See docs/build.md.'
-            }
-            'Launcher and adapter checks ran. Set RW_BUILD_INPUTS_URL for game bundles.' >> $env:GITHUB_STEP_SUMMARY
-            exit 0
-          }
-          $archive = Join-Path $env:RUNNER_TEMP 'game-inputs.zip'
-          $inputsDir = Join-Path $env:RUNNER_TEMP 'game-inputs'
-          Invoke-WebRequest -Uri $env:INPUTS_URL -OutFile $archive
-          Expand-Archive -LiteralPath $archive -DestinationPath $inputsDir
-          $original = Join-Path $inputsDir 'windows'
+          $gradleArgs = @('build', '--stacktrace')
+          $expected = @('game-lib.jar', 'game-lib-system-java.jar')
           if ($env:BUILD_ALL -eq 'true') {
-            gradle --continue buildAll "-PoriginalDir=$original" "-PnativeDirLinuxX64=$inputsDir/linux-x64" "-PnativeDirLinuxX86=$inputsDir/linux-x86" "-PlinuxX86LwjglDir=$inputsDir/lwjgl-linux-x86"
-          } else {
-            gradle build "-PoriginalDir=$original"
+            $gradleArgs = @('--continue', 'check', 'buildAll', '--stacktrace')
+            $expected += 'game-lib-windows-x86.jar', 'game-lib-linux-x64.jar', 'game-lib-linux-x86.jar'
           }
-          exit $LASTEXITCODE
+          if ($env:INPUTS_URL) {
+            $archive = Join-Path $env:RUNNER_TEMP 'game-inputs.zip'
+            $inputsDir = Join-Path $env:RUNNER_TEMP 'game-inputs'
+            Invoke-WebRequest -Uri $env:INPUTS_URL -OutFile $archive
+            Expand-Archive -LiteralPath $archive -DestinationPath $inputsDir
+            $gradleArgs += "-PoriginalDir=$inputsDir/windows"
+            if ($env:BUILD_ALL -eq 'true') {
+              $gradleArgs += "-PnativeDirLinuxX64=$inputsDir/linux-x64", "-PnativeDirLinuxX86=$inputsDir/linux-x86", "-PlinuxX86LwjglDir=$inputsDir/lwjgl-linux-x86"
+            }
+          }
+          gradle @gradleArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($name in $expected) {
+            if (-not (Test-Path -LiteralPath "dist/$name" -PathType Leaf)) { throw "Missing dist/$name" }
+          }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && hashFiles('dist/*.jar') != '' }}
         with:
           name: game-bundles
           path: dist/*.jar
+          if-no-files-found: error

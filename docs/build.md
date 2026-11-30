@@ -2,7 +2,9 @@
 
 ## 构建输入
 
-使用 JDK 25 和 Gradle 9.2.1。`originalDir` 指向铁锈战争 1.15 原版目录，默认取 `$HOME/Downloads/Rusted Warfare`。构建会读取根目录的 `game-lib.jar`、`libs/*.jar` 和目标架构的原生库。已有替换包不能用作下一次构建的原版输入。
+使用 JDK 25 和 Gradle 9.2.1。直接运行 `gradle build` 即可。Gradle 从 `libs/1.15/` 读取原版 `game-lib.jar` 和 `libs/*.jar`，从 `libs/natives/<平台-架构>/` 读取对应的 Rocket、Steam 和配套原生库。LWJGL 3 和编译工具从 Maven 下载。
+
+也可以用 `-PoriginalDir=D:/Games/Rusted Warfare` 指定完整的 1.15 原版目录。这时默认从该目录读取 JAR 和原生库，跨平台构建可用 `-PnativeDirLinuxX64` 等参数指定另一套原生库。运行游戏仍需原版素材。
 
 受支持的 Windows 和 Linux 发行包使用同一个 `game-lib.jar`，SHA-256 为 `8a550a37e2d8a5430866090d4e7d5892f9010b47f52a5a09350fc66c620deec9`。
 
@@ -28,10 +30,10 @@ Get-FileHash "D:/Games/Rusted Warfare/game-lib.jar" -Algorithm SHA256
 gradle --offline bundleGame "-PoriginalDir=D:/Games/Rusted Warfare" "-PjreArchive=D:/Downloads/OpenJDK17U-jre_x64_windows_hotspot_17.0.21.1_2.zip"
 ```
 
-Windows 原版目录同时带有 x86 和 x64 DLL。Linux x64 需要 Linux 原版目录中的 `.so`，可直接指定解包后含 `librocketConnector.so` 的目录。
+Windows x86 和 Linux x64 的依赖也已放在仓库中，可以一起构建。
 
 ```powershell
-gradle bundleWindowsX86 bundleLinuxX64 "-PoriginalDir=D:/Games/Rusted Warfare" "-PnativeDirLinuxX64=D:/Games/RW-Linux"
+gradle bundleWindowsX86 bundleLinuxX64
 ```
 
 Linux x86 需要 i386 版的 `librocketConnector.so`、`libRocketCore.so.1`、`libRocketControls.so.1` 和 `libRocketDebugger.so.1`。还需要与 LWJGL 3.4.3 对应的 i386 版 `liblwjgl.so`、`libglfw.so`、`liblwjgl_opengl.so`、`libopenal.so` 和 `liblwjgl_stb.so`。已知 Linux 发行包里的 Rocket 都是 ELF64，只有 Steam 库提供了 i386 版本。构建器读取 ELF 头验证架构，缺库时会报出文件名。
@@ -44,7 +46,11 @@ gradle --continue buildAll "-PoriginalDir=D:/Games/Rusted Warfare" "-PnativeDirL
 
 ## GitHub Actions
 
-每次 push 触发 `Build` 工作流。`portableCheck` 编译启动器、GL 和音频适配层、可独立编译的 ASM 补丁，并测试键盘、帧定时、资源回收和原生库架构选择。要让每次 push 同时生成 Windows x64 双包，在仓库的 Actions secrets 中设置 `RW_BUILD_INPUTS_URL`，值为 runner 可下载的私有 ZIP 地址。ZIP 根目录直接放以下目录。
+每次 push 触发 Windows runner 上的 `gradle build`。它编译启动器、适配层和补丁，运行测试、检查字节码与原生方法绑定，再将 Windows x64 内置版、系统版上传到本次运行的 `game-bundles`。缺少任一预期 JAR 会使构建失败。
+
+在 **Actions → Build → Run workflow** 中勾选 `build_all` 可运行 `buildAll`。Linux i386 缺库时该次运行会失败，其他已生成的包仍会上传。
+
+如需替换仓库里的依赖，例如测试补齐了 Linux i386 库的构建，可设置 Actions secret `RW_BUILD_INPUTS_URL`，指向包含以下目录的 ZIP。
 
 ```text
 windows/             game-lib.jar、libs/ 和原版 DLL
@@ -53,7 +59,7 @@ linux-x86/           Linux i386 的游戏原生库
 lwjgl-linux-x86/     LWJGL 3.4.3 的五个 i386 原生库
 ```
 
-默认构建只需 `windows/`。在 **Actions → Build → Run workflow** 中勾选 `build_all` 可运行完整矩阵。生成的 JAR 位于本次运行的 `game-bundles` artifact。它们含有打过补丁的游戏代码，能读取该 artifact 的人也能下载这些文件。
+自定义依赖包用于默认构建时只需 `windows/`。
 
 ## 补丁和启动器
 

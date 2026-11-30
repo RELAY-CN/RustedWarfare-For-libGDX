@@ -36,10 +36,10 @@ Windows 内置版首次启动会把 Java 解压到 `game-lib.jar` 旁的 `jvm_17
 
 ## 构建
 
-使用 JDK 25 和 Gradle 9.2.1。在仓库根目录执行，默认生成 Windows x64 的两个包。
+使用 JDK 25 和 Gradle 9.2.1。在仓库根目录运行下面的命令，默认生成 Windows x64 的两个包。构建用的 1.15 原版 JAR 和桌面原生库已放在 `libs/`。
 
 ```powershell
-gradle build "-PoriginalDir=D:/Games/Rusted Warfare"
+gradle build
 ```
 
-其他平台的任务、私有构建输入和 GitHub Actions 配置见[构建与补丁](docs/build.md)。房间中文输入、原版联机和渲染的检查方法见[测试与排障](docs/testing.md)。
+每次推送都会在 GitHub Actions 构建，可在该次运行的 `game-bundles` 中下载。其他平台和自定义依赖路径见[构建与补丁](docs/build.md)。房间中文输入、原版联机和渲染的检查方法见[测试与排障](docs/testing.md)。
