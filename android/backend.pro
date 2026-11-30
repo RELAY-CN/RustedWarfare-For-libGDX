@@ -1,0 +1,4 @@
+-keep class kim.der.relaycn.rwframework.GameGL { public static *; }
+-keep interface kim.der.relaycn.rwframework.RenderBackend { *; }
+-keep class kim.der.relaycn.rwgdx.AndroidRenderer { public <init>(); public *; }
+-dontwarn org.jetbrains.annotations.**

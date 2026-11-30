@@ -1,0 +1,25 @@
+plugins {
+    id 'org.jetbrains.kotlin.jvm' version '2.4.21' apply false
+}
+
+subprojects {
+    apply plugin: 'org.jetbrains.kotlin.jvm'
+    def frameworkGroup = 'com.github.RELAY-CN.RustedWarfare-Framework-Api'
+    def frameworkLocal = providers.gradleProperty('frameworkLocal').isPresent()
+    def frameworkVersion = frameworkLocal ? 'local' : '5c4feaa633'
+
+    repositories {
+        mavenCentral()
+        exclusiveContent {
+            forRepositories(frameworkLocal ? mavenLocal() : maven { url = uri('https://jitpack.io') })
+            filter { includeGroup frameworkGroup }
+        }
+    }
+    ext.framework = { module -> "${frameworkGroup}:${module}:${frameworkVersion}" }
+    ext.gdxVersion = '1.13.1'
+    java {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+    kotlin.compilerOptions.jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
+}
