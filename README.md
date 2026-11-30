@@ -1,4 +1,4 @@
-# Rusted Warfare · LWJGL 3
+# Rusted Warfare · LWJGL 3 (Only PC)
 
 把《铁锈战争》1.15 桌面版的窗口、输入、OpenGL 和音频接到 LWJGL 3。安装只需换一个 `game-lib.jar`，游戏继续从原目录读取界面、地图和模组，可以与同版本的原版联机。
 
