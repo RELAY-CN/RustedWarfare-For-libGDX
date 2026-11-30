@@ -1,5 +1,6 @@
 package kim.der.relaycn.rwforlwjglc.runtime
 
+import com.Element
 import com.LibRocket
 import kim.der.relaycn.rwforlwjglc.compat.Display
 import org.lwjgl.system.Configuration
@@ -12,6 +13,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 object RuntimeFixes {
+    private var focusedInputId: String? = null
     private val audioFields = object : ClassValue<List<Field>>() {
         override fun computeValue(type: Class<*>): List<Field> =
             listOf("bufferOutputStream", "bufferInputStream", "source").map { name ->
@@ -69,6 +71,9 @@ object RuntimeFixes {
     }
 
     @JvmStatic
+    fun focusedChild(child: Element): Element? = if (child.isFocused) child.topLevelFocusedElement else null
+
+    @JvmStatic
     fun updateIme(target: Any) {
         if (Platform.get() != Platform.WINDOWS) {
             return
@@ -76,7 +81,9 @@ object RuntimeFixes {
         val rocket = target as LibRocket
         // 聊天和存档对话框盖在主文档上，g() 会先取最上层弹窗。
         val document = if (rocket is com.corrodinggames.librocket.b) rocket.g() else rocket.activeDocument
-        val focused = document?.topLevelFocusedElement
+        // libRocket 每次查焦点都会递归进入 JNI。只记 ID，每帧从当前文档取元素，避免持有已销毁的原生节点。
+        val previous = focusedInputId?.let { document?.getElementById(it) }
+        val focused = if (previous?.isFocused == true) previous else document?.topLevelFocusedElement
         val editable = when (focused?.tagName) {
             "textarea" -> true
             "input" -> when (focused.getAttribute("type", "text")) {
@@ -86,6 +93,9 @@ object RuntimeFixes {
             else -> false
         }
         WindowsIme.setEnabled(editable)
+        if (focused !== previous || !editable) {
+            focusedInputId = if (editable) focused?.id?.takeIf { it.isNotEmpty() } else null
+        }
         if (focused == null || !editable || rocket.width <= 0 || rocket.height <= 0) {
             return
         }

@@ -31,6 +31,7 @@ import org.lwjgl.glfw.GLFW.glfwSetWindowAttrib
 import org.lwjgl.glfw.GLFW.glfwSetWindowCloseCallback
 import org.lwjgl.glfw.GLFW.glfwSetWindowFocusCallback
 import org.lwjgl.glfw.GLFW.glfwSetWindowIcon
+import org.lwjgl.glfw.GLFW.glfwSetWindowIconifyCallback
 import org.lwjgl.glfw.GLFW.glfwSetWindowMonitor
 import org.lwjgl.glfw.GLFW.glfwSetWindowShouldClose
 import org.lwjgl.glfw.GLFW.glfwSetWindowSize
@@ -62,11 +63,14 @@ object Display {
     private var resizable = false
     private var vsync = false
     private var closeRequested = false
+    private var focused = false
+    private var iconified = false
     private var title = "Rusted Warfare"
     private var mode: DisplayMode? = null
     private var errors: GLFWErrorCallback? = null
     private var capabilities: GLCapabilities? = null
     private val pacer = FramePacer()
+    private var pendingFps = -1
 
     @JvmStatic
     fun initialize() {
@@ -171,8 +175,12 @@ object Display {
                 closeRequested = true
                 glfwSetWindowShouldClose(handle, false)
             }
-            glfwSetWindowFocusCallback(window) { _, focused ->
-                if (!focused) {
+            focused = glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0
+            iconified = glfwGetWindowAttrib(window, GLFW_ICONIFIED) != 0
+            glfwSetWindowIconifyCallback(window) { _, value -> iconified = value }
+            glfwSetWindowFocusCallback(window) { _, value ->
+                focused = value
+                if (!value) {
                     Keyboard.releaseAll()
                     Mouse.releaseAll()
                 }
@@ -215,6 +223,10 @@ object Display {
             TextureResources.drain()
             glfwSwapBuffers(window)
         }
+        if (pendingFps != -1) {
+            sync(pendingFps)
+            pendingFps = -1
+        }
         if (process) {
             processMessages()
         }
@@ -229,14 +241,20 @@ object Display {
     @JvmStatic
     fun sync(fps: Int) = pacer.sync(if (!isActive()) minOf(if (fps > 0) fps else 30, 30) else fps)
 
+    // 游戏循环在 updateAndRender 之后才交换缓冲区，先显示已经画好的这一帧。
+    @JvmStatic
+    fun limitAfterSwap(fps: Int) {
+        pendingFps = fps
+    }
+
     @JvmStatic
     fun isCloseRequested(): Boolean = closeRequested.also { closeRequested = false }
 
     @JvmStatic
-    fun isActive(): Boolean = window != 0L && glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0
+    fun isActive(): Boolean = window != 0L && focused
 
     @JvmStatic
-    fun isVisible(): Boolean = window != 0L && glfwGetWindowAttrib(window, GLFW_ICONIFIED) == 0
+    fun isVisible(): Boolean = window != 0L && !iconified
 
     @JvmStatic
     fun isFullscreen(): Boolean = fullscreen
@@ -328,6 +346,8 @@ object Display {
 
     @JvmStatic
     fun destroy() {
+        pendingFps = -1
+        pacer.sync(0)
         if (window != 0L) {
             if (capabilities != null) {
                 TextureResources.shutdown()

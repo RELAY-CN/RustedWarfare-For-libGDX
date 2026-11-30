@@ -8,27 +8,28 @@ class FramePacer {
     private var previousFps = 0
 
     fun sync(fps: Int) {
-        if (fps <= 0) {
-            deadline = 0
-            return
-        }
-        val interval = 1_000_000_000L / fps
-        val now = System.nanoTime()
-        if (fps != previousFps || deadline == 0L || now - deadline > interval * 4) {
-            deadline = now
-        }
-        previousFps = fps
-        deadline += interval
-        while (true) {
-            val remaining = deadline - System.nanoTime()
-            if (remaining <= 0) {
-                return
-            }
+        var remaining = delayNanos(fps, System.nanoTime())
+        while (remaining > 0) {
             LockSupport.parkNanos(remaining)
             if (Thread.currentThread().isInterrupted) {
-                deadline = 0
+                previousFps = 0
                 return
             }
+            remaining = deadline - System.nanoTime()
         }
+    }
+
+    internal fun delayNanos(fps: Int, now: Long): Long {
+        if (fps <= 0) {
+            previousFps = 0
+            return 0L
+        }
+        val interval = 1_000_000_000L / fps
+        val next = (if (fps == previousFps) deadline else now) + interval
+        previousFps = fps
+        val remaining = next - now
+        // 切页或 VSync 已耗尽本帧预算，下帧从现在计时。
+        deadline = if (remaining > 0) next else now
+        return remaining.coerceAtLeast(0)
     }
 }
