@@ -1,0 +1,5 @@
+apply plugin: 'java-library'
+dependencies {
+    api framework('api')
+    api "com.badlogicgames.gdx:gdx:${gdxVersion}"
+}
