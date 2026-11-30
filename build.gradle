@@ -124,23 +124,39 @@ tasks.register('patchGame', JavaExec) {
     }
 }
 
+def configureGameJar = { Jar task, payload, String target ->
+    task.dependsOn bootstrapClasses
+    task.destinationDirectory = layout.projectDirectory.dir('dist')
+    task.from sourceSets.bootstrap.output
+    task.from(payload) { into 'runtime' }
+    task.manifest { attributes 'Main-Class': 'kim.der.relaycn.rwforlwjglc.bootstrap.Launcher', 'RW-Target': target }
+    task.preserveFileTimestamps = false
+    task.reproducibleFileOrder = true
+}
 tasks.register('bundleGame', Jar) {
-    dependsOn bootstrapClasses, patchGame, 'prepareJava17'
+    configureGameJar(delegate, runtimeJar, 'windows-x64')
+    dependsOn 'prepareJava17'
     archiveFileName = 'game-lib.jar'
-    destinationDirectory = layout.projectDirectory.dir('dist')
-    from sourceSets.bootstrap.output
-    from(runtimeJar) { into 'runtime' }
     from(jreArchive) { into 'runtime'; rename { 'java17.zip' } }
-    manifest { attributes 'Main-Class': 'kim.der.relaycn.rwforlwjglc.bootstrap.Launcher', 'RW-JRE-SHA256': jreSha256 }
-    preserveFileTimestamps = false
-    reproducibleFileOrder = true
-    doFirst { if (!jreArchive.isFile()) throw new GradleException('缺少 Java 17 JRE ZIP，请指定 -PjreArchive=...') }
+    manifest { attributes 'RW-JRE-SHA256': jreSha256 }
+}
+tasks.register('bundleSystemJava', Jar) {
+    configureGameJar(delegate, runtimeJar, 'windows-x64')
+    dependsOn 'verifyLinkage', 'verifySystemBytecode'
+    archiveFileName = 'game-lib-system-java.jar'
+}
+tasks.register('verifySystemBytecode', JavaExec) {
+    dependsOn 'patchGame'
+    classpath = sourceSets.patcher.runtimeClasspath
+    mainClass = 'kim.der.relaycn.rwforlwjglc.patch.BytecodeAudit'
+    args runtimeJar.get().asFile.absolutePath
+    jvmArgs '-Xverify:all'
 }
 tasks.named('jar') {
     archiveFileName = 'adapter.jar'
     destinationDirectory = layout.buildDirectory.dir('intermediates')
 }
-tasks.named('assemble') { dependsOn 'bundleGame' }
+tasks.named('assemble') { dependsOn 'bundleGame', 'bundleSystemJava' }
 
 tasks.register('verifyLinkage', JavaExec) {
     dependsOn 'patchGame'
