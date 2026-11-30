@@ -1,6 +1,7 @@
 package kim.der.relaycn.rwforlwjglc.compat
 
 import org.lwjgl.glfw.GLFW
+import org.lwjgl.system.Pointer
 import javax.swing.JOptionPane
 
 object Sys {
@@ -14,7 +15,7 @@ object Sys {
     fun getVersion(): String = "3.4.3 (Rusted Warfare compatibility)"
 
     @JvmStatic
-    fun is64Bit(): Boolean = true
+    fun is64Bit(): Boolean = Pointer.BITS64
 
     @JvmStatic
     fun getClipboard(): String? = GLFW.glfwGetClipboardString(Display.window())

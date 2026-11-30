@@ -20,7 +20,9 @@ object GamePatcher {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size >= 4) { "Expected original directory, output JAR, compiled directories and dependencies" }
+        require(args.size >= 7) {
+            "Expected original, output, classes, target, game natives, LWJGL natives and dependencies"
+        }
         val original = Path.of(args[0]).toRealPath()
         val output = Path.of(args[1]).toAbsolutePath().normalize()
         val existingParent = generateSequence(output.parent) { it.parent }.first { Files.exists(it) }.toRealPath()
@@ -44,6 +46,7 @@ object GamePatcher {
         }
         check(hash == ORIGINAL_SHA256) { "Unsupported original game-lib.jar SHA-256: $hash" }
         val entries = sortedMapOf<String, ByteArray>()
+        PlatformNatives.collect(args[3], Path.of(args[4]), args[5].takeIf { it.isNotEmpty() }?.let(Path::of), entries)
         val report = mutableListOf<String>()
         val originals = listOf(originalJar) + Files.list(original.resolve("libs")).use { paths ->
             paths.filter { it.toString().endsWith(".jar") }.sorted().toList()
@@ -88,7 +91,7 @@ object GamePatcher {
                 }
             }
         }
-        for (dependency in args.drop(3)) {
+        for (dependency in args.drop(6)) {
             val path = Path.of(dependency)
             JarFile(path.toFile()).use { jar ->
                 for (entry in jar.entries().asSequence()) {
@@ -119,16 +122,6 @@ object GamePatcher {
                 for (path in paths.filter { Files.isRegularFile(it) }.sorted().toList()) {
                     entries[root.relativize(path).toString().replace('\\', '/')] = Files.readAllBytes(path)
                 }
-            }
-        }
-        // Rocket 和 Steam 沿用游戏目录里的 DLL，LWJGL 的 DLL 由 Maven 依赖提供。
-        Files.list(original).use { paths ->
-            for (path in paths.filter { it.toString().endsWith(".dll") }.sorted().toList()) {
-                val name = path.fileName.toString()
-                if (name.startsWith("lwjgl") || name.startsWith("OpenAL") || name.startsWith("jinput")) {
-                    continue
-                }
-                entries["natives/windows-x64/$name"] = Files.readAllBytes(path)
             }
         }
         val patchedCount = report.size

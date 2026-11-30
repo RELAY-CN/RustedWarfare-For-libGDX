@@ -1,5 +1,7 @@
 package kim.der.relaycn.rwforlwjglc.runtime
 
+import com.sun.jna.FunctionMapper
+import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.Structure
@@ -20,7 +22,13 @@ object WindowsIme {
     interface User32 : StdCallLibrary {
         fun SetWindowLongPtrW(hwnd: Pointer, index: Int, procedure: WindowProc): Pointer?
         fun SetWindowLongPtrW(hwnd: Pointer, index: Int, procedure: Pointer): Pointer?
-        fun CallWindowProcW(previous: Pointer, hwnd: Pointer, message: Int, wParam: Long, lParam: Long): Long
+        fun CallWindowProcW(
+            previous: Pointer,
+            hwnd: Pointer,
+            message: Int,
+            wParam: Pointer?,
+            lParam: Pointer?,
+        ): Pointer?
     }
 
     @Suppress("ktlint:standard:function-naming")
@@ -33,7 +41,7 @@ object WindowsIme {
     }
 
     fun interface WindowProc : StdCallLibrary.StdCallCallback {
-        fun invoke(hwnd: Pointer, message: Int, wParam: Long, lParam: Long): Long
+        fun invoke(hwnd: Pointer, message: Int, wParam: Pointer?, lParam: Pointer?): Pointer?
     }
 
     @Structure.FieldOrder("x", "y")
@@ -89,7 +97,13 @@ object WindowsIme {
         var area = Rect()
     }
 
-    private val user: User32 by lazy { Native.load("user32", User32::class.java) }
+    private val user: User32 by lazy {
+        // 32 位 user32 只导出 SetWindowLongW，窗口过程的参数和返回值均为指针宽度。
+        val names = FunctionMapper { _, method ->
+            if (Native.POINTER_SIZE == 4 && method.name == "SetWindowLongPtrW") "SetWindowLongW" else method.name
+        }
+        Native.load("user32", User32::class.java, mapOf(Library.OPTION_FUNCTION_MAPPER to names))
+    }
     private val imm: Imm32 by lazy { Native.load("imm32", Imm32::class.java) }
     private var hwnd: Pointer? = null
     private var previous: Pointer? = null

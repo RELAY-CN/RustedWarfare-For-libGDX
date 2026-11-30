@@ -35,7 +35,7 @@ tasks.register('verifyJava17Archive') {
         def temporary = java.nio.file.Files.createTempFile(jreArchive.parentFile.toPath(), 'temurin-', '.download')
         try {
             // 校验通过后再移入缓存，下载中断时仍可重试。
-            def download = new ProcessBuilder('curl.exe', '--fail', '--location', '--show-error', '--silent',
+            def download = new ProcessBuilder('curl', '--fail', '--location', '--show-error', '--silent',
                 '--connect-timeout', '30', '--speed-limit', '1024', '--speed-time', '60', '--retry', '2',
                 '--max-time', '1800', '--output', temporary.toString(), jreUrl)
                 .inheritIO().start()
@@ -63,6 +63,13 @@ tasks.register('prepareJava17', Sync) {
 
 sourceSets {
     bootstrap { java.srcDir 'src/bootstrap/java' }
+    portableTest {
+        kotlin.srcDirs 'src/main/kotlin', 'src/patcher/kotlin', 'src/test/kotlin', 'src/portableTest/kotlin'
+        kotlin.include '**/AL.kt', '**/FramePacer.kt', '**/Keyboard.kt', '**/LegacyGL.kt', '**/NativeExceptions.kt',
+                '**/WindowsIme.kt', '**/WeakResourceList.kt', '**/LegacyBindings.kt', '**/OffscreenBindings.kt',
+                '**/LinkageAudit.kt', '**/PlatformNatives.kt', '**/KeyboardTest.kt', '**/WeakResourceListTest.kt',
+                '**/PlatformNativesTest.kt'
+    }
     patcher {
         java.srcDir 'src/patcher/java'
         compileClasspath += sourceSets.main.output
@@ -75,12 +82,27 @@ configurations {
     implementation.extendsFrom bundled
 }
 
+def modules = ['lwjgl', 'lwjgl-glfw', 'lwjgl-opengl', 'lwjgl-openal', 'lwjgl-stb']
+def targets = ['windows-x64': 'natives-windows', 'windows-x86': 'natives-windows-x86',
+               'linux-x64': 'natives-linux', 'linux-x86': null]
+def platformLibraries = targets.collectEntries { target, classifier ->
+    def libraries = configurations.create(target.replace('-', '') + 'Natives')
+    if (classifier != null) {
+        modules.each { dependencies.add(libraries.name, "org.lwjgl:${it}:3.4.3:${classifier}") { transitive = false } }
+    }
+    [(target): libraries]
+}
+def testTarget = (System.getProperty('os.name').startsWith('Windows') ? 'windows-' : 'linux-') +
+        (System.getProperty('sun.arch.data.model') == '32' ? 'x86' : 'x64')
+configurations.testRuntimeOnly.extendsFrom platformLibraries[testTarget]
+configurations.portableTestImplementation.extendsFrom configurations.patcherImplementation, configurations.testImplementation
+configurations.portableTestRuntimeOnly.extendsFrom configurations.testRuntimeOnly
+
 dependencies {
     bundled 'org.jetbrains.kotlin:kotlin-stdlib:2.4.21'
     bundled 'org.jspecify:jspecify:1.0.0'
-    ['lwjgl', 'lwjgl-glfw', 'lwjgl-opengl', 'lwjgl-openal', 'lwjgl-stb'].each {
+    modules.each {
         bundled "org.lwjgl:${it}:3.4.3"
-        bundled "org.lwjgl:${it}:3.4.3:natives-windows"
     }
     bundled 'net.java.dev.jna:jna:5.18.1'
     compileOnly files(originalDir.toPath().resolve('game-lib.jar'), fileTree(new File(originalDir, 'libs')) {
@@ -105,25 +127,21 @@ tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile).configureEach
     }
 }
 test {
-    dependsOn 'prepareJava17'
     useJUnitPlatform()
-    executable = java17.get()
-}
-
-def runtimeJar = layout.buildDirectory.file('runtime/game-runtime.jar')
-tasks.register('patchGame', JavaExec) {
-    dependsOn classes, patcherClasses
-    classpath = sourceSets.patcher.runtimeClasspath
-    mainClass = 'kim.der.relaycn.rwforlwjglc.patch.GamePatcher'
-    inputs.files new File(originalDir, 'game-lib.jar'), fileTree(new File(originalDir, 'libs')) { include '*.jar' }, fileTree(originalDir) { include '*.dll' }
-    inputs.files configurations.bundled, sourceSets.main.output, sourceSets.patcher.output
-    outputs.file runtimeJar
-    doFirst {
-        args = [originalDir.absolutePath, runtimeJar.get().asFile.absolutePath,
-                sourceSets.main.output.classesDirs.asPath] + configurations.bundled.files.collect { it.absolutePath }
+    if (System.getProperty('os.name').startsWith('Windows')) {
+        dependsOn 'prepareJava17'
+        executable = java17.get()
     }
 }
+tasks.register('portableCheck', Test) {
+    dependsOn bootstrapClasses, portableTestClasses
+    testClassesDirs = sourceSets.portableTest.output.classesDirs
+    classpath = sourceSets.portableTest.runtimeClasspath
+    useJUnitPlatform()
+}
+tasks.named('check') { dependsOn 'portableCheck' }
 
+def runtimeJar = layout.buildDirectory.file('runtime/game-runtime.jar')
 def configureGameJar = { Jar task, payload, String target ->
     task.dependsOn bootstrapClasses
     task.destinationDirectory = layout.projectDirectory.dir('dist')
@@ -133,42 +151,69 @@ def configureGameJar = { Jar task, payload, String target ->
     task.preserveFileTimestamps = false
     task.reproducibleFileOrder = true
 }
+def buildAll = tasks.register('buildAll') {
+    group = 'build'
+    description = 'Build Windows and Linux x86/x64 game bundles.'
+}
+targets.each { target, classifier ->
+    def suffix = target.split('-').collect { it.capitalize() }.join()
+    def primary = target == 'windows-x64'
+    def payload = primary ? runtimeJar : layout.buildDirectory.file("runtime/$target/game-runtime.jar")
+    def nativeDir = file(providers.gradleProperty("nativeDir${suffix}").getOrElse(originalDir.absolutePath))
+    def lwjgl32 = providers.gradleProperty('linuxX86LwjglDir').map { file(it) }
+    def patch = tasks.register(primary ? 'patchGame' : "patchGame${suffix}", JavaExec) {
+        dependsOn classes, patcherClasses
+        classpath = sourceSets.patcher.runtimeClasspath
+        mainClass = 'kim.der.relaycn.rwforlwjglc.patch.GamePatcher'
+        inputs.property 'target', target
+        inputs.files new File(originalDir, 'game-lib.jar'), fileTree(new File(originalDir, 'libs')) { include '*.jar' }
+        inputs.files fileTree(nativeDir) { include '*.dll', '*.so', '*.so.*' }, platformLibraries[target]
+        if (target == 'linux-x86' && lwjgl32.present) inputs.dir lwjgl32
+        inputs.files configurations.bundled, sourceSets.main.output, sourceSets.patcher.output
+        outputs.file payload
+        outputs.file payload.map { it.asFile.toPath().resolveSibling('patches.txt').toFile() }
+        doFirst {
+            args = [originalDir.absolutePath, payload.get().asFile.absolutePath, sourceSets.main.output.classesDirs.asPath,
+                    target, nativeDir.absolutePath, target == 'linux-x86' && lwjgl32.present ? lwjgl32.get().absolutePath : ''] +
+                    (configurations.bundled.files + platformLibraries[target].files).collect { it.absolutePath }
+        }
+    }
+    def audits = ['verifyLinkage': 'LinkageAudit', 'verifySystemBytecode': 'BytecodeAudit'].collect { name, audit ->
+        tasks.register(primary ? name : name + suffix, JavaExec) {
+            dependsOn patch
+            classpath = sourceSets.patcher.runtimeClasspath
+            mainClass = "kim.der.relaycn.rwforlwjglc.patch.$audit"
+            args payload.get().asFile.absolutePath
+            if (audit == 'BytecodeAudit') jvmArgs '-Xverify:all'
+        }
+    }
+    def bundle = tasks.register(primary ? 'bundleSystemJava' : "bundle${suffix}", Jar) {
+        dependsOn audits
+        configureGameJar(delegate, payload, target)
+        archiveFileName = primary ? 'game-lib-system-java.jar' : "game-lib-${target}.jar"
+    }
+    buildAll.configure { dependsOn bundle }
+}
 tasks.register('bundleGame', Jar) {
     configureGameJar(delegate, runtimeJar, 'windows-x64')
-    dependsOn 'prepareJava17'
+    dependsOn 'prepareJava17', 'verifyLinkage'
     archiveFileName = 'game-lib.jar'
     from(jreArchive) { into 'runtime'; rename { 'java17.zip' } }
     manifest { attributes 'RW-JRE-SHA256': jreSha256 }
 }
-tasks.register('bundleSystemJava', Jar) {
-    configureGameJar(delegate, runtimeJar, 'windows-x64')
-    dependsOn 'verifyLinkage', 'verifySystemBytecode'
-    archiveFileName = 'game-lib-system-java.jar'
-}
-tasks.register('verifySystemBytecode', JavaExec) {
-    dependsOn 'patchGame'
-    classpath = sourceSets.patcher.runtimeClasspath
-    mainClass = 'kim.der.relaycn.rwforlwjglc.patch.BytecodeAudit'
-    args runtimeJar.get().asFile.absolutePath
-    jvmArgs '-Xverify:all'
-}
+buildAll.configure { dependsOn 'bundleGame' }
 tasks.named('jar') {
     archiveFileName = 'adapter.jar'
     destinationDirectory = layout.buildDirectory.dir('intermediates')
 }
 tasks.named('assemble') { dependsOn 'bundleGame', 'bundleSystemJava' }
 
-tasks.register('verifyLinkage', JavaExec) {
-    dependsOn 'patchGame'
-    classpath = sourceSets.patcher.runtimeClasspath
-    mainClass = 'kim.der.relaycn.rwforlwjglc.patch.LinkageAudit'
-    args runtimeJar.get().asFile.absolutePath
-}
-tasks.named('bundleGame') { dependsOn 'verifyLinkage' }
-
 tasks.register('verifyBytecode', JavaExec) {
-    dependsOn 'patchGame', 'prepareJava17'
-    executable = java17.get()
+    dependsOn 'patchGame'
+    if (System.getProperty('os.name').startsWith('Windows')) {
+        dependsOn 'prepareJava17'
+        executable = java17.get()
+    }
     classpath = sourceSets.patcher.runtimeClasspath
     mainClass = 'kim.der.relaycn.rwforlwjglc.patch.BytecodeAudit'
     args runtimeJar.get().asFile.absolutePath
@@ -176,15 +221,21 @@ tasks.register('verifyBytecode', JavaExec) {
 }
 tasks.named('bundleGame') { dependsOn 'verifyBytecode', 'test' }
 
+def nativeTestSuffix = testTarget.split('-').collect { it.capitalize() }.join()
+def nativeTestPatch = testTarget == 'windows-x64' ? 'patchGame' : "patchGame${nativeTestSuffix}"
+def nativeTestJar = testTarget == 'windows-x64' ? runtimeJar : layout.buildDirectory.file("runtime/$testTarget/game-runtime.jar")
 sourceSets {
     nativeTest {
-        compileClasspath = files(runtimeJar).builtBy(tasks.named('patchGame'))
-        runtimeClasspath = output + files(runtimeJar)
+        compileClasspath = files(nativeTestJar).builtBy(tasks.named(nativeTestPatch))
+        runtimeClasspath = output + files(nativeTestJar)
     }
 }
 tasks.register('nativeSmoke', JavaExec) {
-    dependsOn 'patchGame', 'nativeTestClasses', 'prepareJava17'
-    executable = java17.get()
+    dependsOn nativeTestPatch, 'nativeTestClasses'
+    if (testTarget == 'windows-x64') {
+        dependsOn 'prepareJava17'
+        executable = java17.get()
+    }
     classpath = sourceSets.nativeTest.runtimeClasspath
     mainClass = 'kim.der.relaycn.rwforlwjglc.verify.NativeSmoke'
     if (providers.gradleProperty('testOpenGL').isPresent()) {
