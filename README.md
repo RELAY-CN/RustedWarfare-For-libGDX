@@ -4,7 +4,9 @@
 
 ## 功能与修复
 
-- **从 LWJGL 2 迁移到 LWJGL 3.4.3。** 窗口和键鼠输入使用 GLFW，游戏画面、菜单和离屏纹理使用 OpenGL，音效和音乐使用 OpenAL。
+- **从 LWJGL 2 迁移到 LWJGL 3.4.3。**  
+<img width="1741" height="754" alt="9675eb6e353e6b832522383160f83633" src="https://github.com/user-attachments/assets/f5b4aa47-1a5d-4716-992f-65647adff1a3" />
+
 - **支持 Windows 中文输入法。** 加入房间后，第一次点聊天框就能看到已经选好的汉字，按 Enter 发送。候选窗跟随输入框位置和界面缩放。
 <img width="473" height="260" alt="image" src="https://github.com/user-attachments/assets/0bce925c-31a9-47ad-85e1-24e6b9a43cbb" />
 
