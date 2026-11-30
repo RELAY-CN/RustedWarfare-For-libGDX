@@ -61,6 +61,9 @@ object RuntimeFixes {
 
     @JvmStatic
     fun updateIme(target: Any) {
+        if (Platform.get() != Platform.WINDOWS) {
+            return
+        }
         val rocket = target as LibRocket
         // 聊天和存档对话框盖在主文档上，g() 会先取最上层弹窗。
         val document = if (rocket is com.corrodinggames.librocket.b) rocket.g() else rocket.activeDocument

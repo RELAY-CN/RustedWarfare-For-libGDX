@@ -45,7 +45,9 @@ import org.lwjgl.glfw.GLFWImage
 import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GLCapabilities
 import org.lwjgl.system.MemoryStack
+import org.lwjgl.system.Platform
 import java.awt.Canvas
+import java.awt.GraphicsDevice
 import java.awt.GraphicsEnvironment
 import java.nio.ByteBuffer
 import kotlin.math.sqrt
@@ -92,17 +94,30 @@ object Display {
     fun getDisplayMode(): DisplayMode {
         // Main 会提前查询屏幕，不能因此把 GLFW 消息窗口创建在非渲染线程。
         if (mode == null) {
-            val screen = GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.displayMode
-            mode = DisplayMode(screen.width, screen.height, screen.bitDepth, screen.refreshRate)
+            val screen = desktopScreen()?.displayMode
+            mode = if (screen == null) {
+                // 无显示器的 Mesa 会话仍能创建窗口。沿用游戏默认窗口大小，稍后由启动参数覆盖。
+                println("[LWJGL3] No desktop monitor; starting in a 1000 x 733 window")
+                DisplayMode(1000, 733)
+            } else {
+                DisplayMode(screen.width, screen.height, screen.bitDepth, screen.refreshRate)
+            }
         }
         return checkNotNull(mode)
     }
 
     @JvmStatic
-    fun getAvailableDisplayModes(): Array<DisplayMode> =
-        GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.displayModes.map {
-            DisplayMode(it.width, it.height, it.bitDepth, it.refreshRate)
-        }.toTypedArray()
+    fun getAvailableDisplayModes(): Array<DisplayMode> = desktopScreen()?.displayModes.orEmpty().map {
+        DisplayMode(it.width, it.height, it.bitDepth, it.refreshRate)
+    }.toTypedArray()
+
+    private fun desktopScreen(): GraphicsDevice? {
+        if (GraphicsEnvironment.isHeadless()) {
+            return null
+        }
+        val environment = GraphicsEnvironment.getLocalGraphicsEnvironment()
+        return if (environment.screenDevices.isEmpty()) null else environment.defaultScreenDevice
+    }
 
     @JvmStatic
     fun setDisplayMode(next: DisplayMode) {
@@ -164,7 +179,9 @@ object Display {
             }
             Keyboard.attach(window)
             Mouse.attach(window)
-            WindowsIme.attach(window)
+            if (Platform.get() == Platform.WINDOWS) {
+                WindowsIme.attach(window)
+            }
             println("[LWJGL3] Java ${System.getProperty("java.version")}, GLFW ${glfwGetVersionString()}")
         } catch (error: Throwable) {
             destroy()

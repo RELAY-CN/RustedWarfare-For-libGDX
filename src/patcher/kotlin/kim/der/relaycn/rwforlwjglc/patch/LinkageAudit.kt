@@ -31,7 +31,7 @@ object LinkageAudit {
         var count = 0
         for (type in classes.values) {
             if (!type.name.startsWith("com/") && !type.name.startsWith("org/newdawn/") &&
-                !type.name.startsWith("org/lwjgl/util/")
+                !type.name.startsWith("org/lwjgl/util/") && !type.name.startsWith("kim/der/relaycn/rwforlwjglc/")
             ) {
                 continue
             }
