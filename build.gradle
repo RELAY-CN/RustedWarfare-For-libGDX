@@ -68,7 +68,7 @@ sourceSets {
         kotlin.include '**/AL.kt', '**/FramePacer.kt', '**/Keyboard.kt', '**/LegacyGL.kt', '**/NativeExceptions.kt',
                 '**/WindowsIme.kt', '**/WeakResourceList.kt', '**/LegacyBindings.kt', '**/OffscreenBindings.kt',
                 '**/LinkageAudit.kt', '**/PlatformNatives.kt', '**/KeyboardTest.kt', '**/WeakResourceListTest.kt',
-                '**/PlatformNativesTest.kt'
+                '**/PlatformNativesTest.kt', '**/FramePacerTest.kt', '**/DesktopFrameBindings.kt'
     }
     patcher {
         java.srcDir 'src/patcher/java'

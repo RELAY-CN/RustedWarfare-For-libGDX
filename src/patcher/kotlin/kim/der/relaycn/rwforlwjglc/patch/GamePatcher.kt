@@ -73,7 +73,8 @@ object GamePatcher {
                             val transformed = LegacyBindings.stripUnusedMixinFields(
                                 processor.transform(type, bytes, hierarchy),
                             )
-                            val patched = LegacyBindings.remap(OffscreenBindings.apply(type, transformed))
+                            val desktop = DesktopFrameBindings.apply(type, transformed)
+                            val patched = LegacyBindings.remap(OffscreenBindings.apply(type, desktop))
                             if (!bytes.contentEquals(patched)) {
                                 check(
                                     !type.startsWith("com/corrodinggames/rts/game/") &&
