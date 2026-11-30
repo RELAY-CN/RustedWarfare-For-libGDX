@@ -1,0 +1,4 @@
+*.jar binary
+*.dll binary
+*.so binary
+*.so.* binary

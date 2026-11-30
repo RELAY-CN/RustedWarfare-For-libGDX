@@ -5,7 +5,8 @@ plugins {
 
 repositories { mavenCentral() }
 
-def originalDir = file(providers.gradleProperty('originalDir').getOrElse("${System.getProperty('user.home')}/Downloads/Rusted Warfare"))
+def originalPath = providers.gradleProperty('originalDir')
+def originalDir = file(originalPath.getOrElse('libs/1.15'))
 def jreArchive = file(providers.gradleProperty('jreArchive').getOrElse('.cache/jre/temurin-17.0.21.1+2.zip'))
 def jreSha256 = '739d8f2fd286dc2736d55cc8c9260980baefd275ad48cda242335bb0f08e0795'
 def jreUrl = 'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jre_x64_windows_hotspot_17.0.21.1_2.zip'
@@ -159,7 +160,7 @@ targets.each { target, classifier ->
     def suffix = target.split('-').collect { it.capitalize() }.join()
     def primary = target == 'windows-x64'
     def payload = primary ? runtimeJar : layout.buildDirectory.file("runtime/$target/game-runtime.jar")
-    def nativeDir = file(providers.gradleProperty("nativeDir${suffix}").getOrElse(originalDir.absolutePath))
+    def nativeDir = file(providers.gradleProperty("nativeDir${suffix}").orElse(originalPath).getOrElse("libs/natives/$target"))
     def lwjgl32 = providers.gradleProperty('linuxX86LwjglDir').map { file(it) }
     def patch = tasks.register(primary ? 'patchGame' : "patchGame${suffix}", JavaExec) {
         dependsOn classes, patcherClasses
@@ -249,9 +250,11 @@ tasks.register('nativeSmoke', JavaExec) {
 tasks.register('copyTestGame') {
     dependsOn 'bundleGame'
     doLast {
+        def gameDir = file(originalPath.getOrElse("${System.getProperty('user.home')}/Downloads/Rusted Warfare"))
         def destination = layout.projectDirectory.dir('.cache/test-game').asFile
-        if (destination.canonicalFile.toPath().startsWith(originalDir.canonicalFile.toPath())) throw new GradleException('测试目录不能位于原版目录内')
-        copy { from originalDir; into destination; exclude 'game-lib.jar', 'jvm/**', 'jvm64/**', 'jvm_17/**', 'cache/**', 'replays/**', 'saves/**', 'lastrun.log' }
+        if (!new File(gameDir, 'assets/gui/mainMenu.rml').isFile()) throw new GradleException('copyTestGame 需要完整游戏目录，请用 -PoriginalDir 指定')
+        if (destination.canonicalFile.toPath().startsWith(gameDir.canonicalFile.toPath())) throw new GradleException('测试目录不能位于原版目录内')
+        copy { from gameDir; into destination; exclude 'game-lib.jar', 'jvm/**', 'jvm64/**', 'jvm_17/**', 'cache/**', 'replays/**', 'saves/**', 'lastrun.log' }
         copy { from tasks.named('bundleGame').get().archiveFile; into destination }
     }
 }
