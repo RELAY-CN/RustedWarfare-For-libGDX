@@ -46,9 +46,14 @@ gradle --continue buildAll "-PoriginalDir=D:/Games/Rusted Warfare" "-PnativeDirL
 
 ## GitHub Actions
 
-每次 push 触发 Windows runner 上的 `gradle build`。它编译启动器、适配层和补丁，运行测试、检查字节码与原生方法绑定，再将 Windows x64 内置版、系统版上传到本次运行的 `game-bundles`。缺少任一预期 JAR 会使构建失败。
+每次 push 都会在 Windows runner 上运行 `gradle build`，编译启动器、适配层和补丁，运行测试并检查字节码和原生方法绑定。两个 JAR 会分别出现在本次运行的 **Artifacts** 中。缺少任一预期 JAR 会使构建失败。
 
-在 **Actions → Build → Run workflow** 中勾选 `build_all` 可运行 `buildAll`。Linux i386 缺库时该次运行会失败，其他已生成的包仍会上传。
+| Actions 下载文件 | 对应的本地构建文件 |
+| --- | --- |
+| `game-lib-runtime_win-x64.jar` | `dist/game-lib.jar` |
+| `game-lib_win-x64.jar` | `dist/game-lib-system-java.jar` |
+
+手动运行也默认构建 Windows x64。在 **Actions → Build → Run workflow** 中勾选 `build_all` 可同时构建 Windows x86、Linux x64 和 Linux x86，各平台的 JAR 单独上传。Linux i386 缺库时该次运行会失败，其他已生成的包仍可下载。
 
 如需替换仓库里的依赖，例如测试补齐了 Linux i386 库的构建，可设置 Actions secret `RW_BUILD_INPUTS_URL`，指向包含以下目录的 ZIP。
 
