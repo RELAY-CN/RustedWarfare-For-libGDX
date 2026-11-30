@@ -20,8 +20,8 @@ object GamePatcher {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size >= 7) {
-            "Expected original, output, classes, target, game natives, LWJGL natives and dependencies"
+        require(args.size >= 6) {
+            "Expected original, output, classes, target, game natives and dependencies"
         }
         val original = Path.of(args[0]).toRealPath()
         val output = Path.of(args[1]).toAbsolutePath().normalize()
@@ -46,7 +46,7 @@ object GamePatcher {
         }
         check(hash == ORIGINAL_SHA256) { "Unsupported original game-lib.jar SHA-256: $hash" }
         val entries = sortedMapOf<String, ByteArray>()
-        PlatformNatives.collect(args[3], Path.of(args[4]), args[5].takeIf { it.isNotEmpty() }?.let(Path::of), entries)
+        PlatformNatives.collect(args[3], Path.of(args[4]), entries)
         val report = mutableListOf<String>()
         val originals = listOf(originalJar) + Files.list(original.resolve("libs")).use { paths ->
             paths.filter { it.toString().endsWith(".jar") }.sorted().toList()
@@ -93,7 +93,7 @@ object GamePatcher {
                 }
             }
         }
-        for (dependency in args.drop(6)) {
+        for (dependency in args.drop(5)) {
             val path = Path.of(dependency)
             JarFile(path.toFile()).use { jar ->
                 for (entry in jar.entries().asSequence()) {
