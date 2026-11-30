@@ -3,7 +3,17 @@ plugins {
     id 'org.jetbrains.kotlin.jvm' version '2.4.21'
 }
 
-repositories { mavenCentral() }
+def frameworkGroup = 'com.github.RELAY-CN.RustedWarfare-Framework-Api'
+def frameworkLocal = providers.gradleProperty('frameworkLocal').isPresent()
+def frameworkVersion = frameworkLocal ? 'local' : '5c4feaa633'
+
+repositories {
+    mavenCentral()
+    exclusiveContent {
+        forRepositories(frameworkLocal ? mavenLocal() : maven { url = uri('https://jitpack.io') })
+        filter { includeGroup frameworkGroup }
+    }
+}
 
 def originalPath = providers.gradleProperty('originalDir')
 def originalDir = file(originalPath.getOrElse('libs/1.15'))
@@ -99,6 +109,8 @@ configurations.portableTestImplementation.extendsFrom configurations.patcherImpl
 configurations.portableTestRuntimeOnly.extendsFrom configurations.testRuntimeOnly
 
 dependencies {
+    bundled "${frameworkGroup}:api-pc-hook:${frameworkVersion}"
+    patcherImplementation "${frameworkGroup}:pc-patch-tools:${frameworkVersion}"
     bundled 'org.jetbrains.kotlin:kotlin-stdlib:2.4.21'
     bundled 'org.jspecify:jspecify:1.0.0'
     modules.each {
@@ -109,7 +121,6 @@ dependencies {
         include '*.jar'
         exclude 'lwjgl*.jar', 'natives-*.jar', 'jinput.jar', 'android.jar'
     })
-    patcherImplementation 'kim.der.relay-cn:ASM-Framework:0.0.2'
     patcherImplementation 'org.ow2.asm:asm-commons:9.11.1'
     patcherImplementation 'org.ow2.asm:asm-util:9.11.1'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.14.1'
@@ -171,7 +182,7 @@ targets.keySet().each { target ->
         outputs.file payload
         outputs.file payload.map { it.asFile.toPath().resolveSibling('patches.txt').toFile() }
         doFirst {
-            args = [originalDir.absolutePath, payload.get().asFile.absolutePath, sourceSets.main.output.classesDirs.asPath,
+            args = [originalDir.absolutePath, payload.get().asFile.absolutePath, sourceSets.main.output.asPath,
                     target, nativeDir.absolutePath] +
                     (configurations.bundled.files + platformLibraries[target].files).collect { it.absolutePath }
         }

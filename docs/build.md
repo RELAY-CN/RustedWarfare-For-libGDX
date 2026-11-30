@@ -2,6 +2,8 @@
 
 ## 构建输入
 
+框架的 PC hook 和组包工具默认从 JitPack 获取，修订固定在 `build.gradle`。开发框架时先在框架仓库运行 `gradle publishToMavenLocal`，再在本仓库的命令中加上 `-PframeworkLocal`。
+
 使用 JDK 25 和 Gradle 9.2.1。直接运行 `gradle build` 即可。Gradle 从 `libs/1.15/` 读取原版 `game-lib.jar` 和 `libs/*.jar`，从 `libs/natives/<平台-架构>/` 读取对应的 Rocket、Steam 和配套原生库。LWJGL 3 和编译工具从 Maven 下载。
 
 也可以用 `-PoriginalDir=D:/Games/Rusted Warfare` 指定完整的 1.15 原版目录。这时默认从该目录读取 JAR 和原生库，跨平台构建可用 `-PnativeDirLinuxX64` 等参数指定另一套原生库。运行游戏仍需原版素材。
