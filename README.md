@@ -13,10 +13,12 @@
 
 ## 选哪个包
 
-| 游戏平台 | `dist/` 下的文件 | 游戏使用的 Java |
+在 GitHub Actions 构建记录的 **Artifacts** 中按平台下载。
+
+| 游戏平台 | 下载文件 | 游戏使用的 Java |
 | --- | --- | --- |
-| Windows x64 | `game-lib.jar` | 随包的 Temurin 17 |
-| Windows x64 | `game-lib-system-java.jar` | 系统的 64 位 Java 17 或更高版本 |
+| Windows x64 | `game-lib-runtime_win-x64.jar` | 随包的 Temurin 17 |
+| Windows x64 | `game-lib_win-x64.jar` | 系统的 64 位 Java 17 或更高版本 |
 | Windows x86 | `game-lib-windows-x86.jar` | 系统的 32 位 Java 17 或更高版本 |
 | Linux x64 | `game-lib-linux-x64.jar` | 系统的 x86-64 Java 17 或更高版本 |
 
@@ -25,7 +27,7 @@ Linux x86 留有构建入口。已知的 1.15 Linux 发行包只有 64 位 Rocke
 ## 安装
 
 1. 复制一份完整的游戏目录，备份其中的 `game-lib.jar`。
-2. 选好上表中的文件，放进游戏副本，文件名统一改为 `game-lib.jar`。
+2. 将选好的 JAR 放进游戏副本，文件名统一改为 `game-lib.jar`。
 3. Windows 可以照常用原版 EXE。使用系统 Java 时，也可以在游戏目录中运行下面的命令。Linux 使用同一条命令。
 
 ```shell
@@ -42,4 +44,4 @@ Windows 内置版首次启动会把 Java 解压到 `game-lib.jar` 旁的 `jvm_17
 gradle build
 ```
 
-每次推送都会在 GitHub Actions 构建，可在该次运行的 `game-bundles` 中下载。其他平台和自定义依赖路径见[构建与补丁](docs/build.md)。房间中文输入、原版联机和渲染的检查方法见[测试与排障](docs/testing.md)。
+每次推送都会在 GitHub Actions 构建 Windows x64。手动构建其他平台和替换依赖的方法见[构建与补丁](docs/build.md)。房间中文输入、原版联机和渲染的检查方法见[测试与排障](docs/testing.md)。
