@@ -6,13 +6,16 @@ subprojects {
     apply plugin: 'org.jetbrains.kotlin.jvm'
     def frameworkGroup = 'com.github.RELAY-CN.RustedWarfare-Framework-Api'
     def frameworkLocal = providers.gradleProperty('frameworkLocal').isPresent()
-    def frameworkVersion = frameworkLocal ? 'local' : '5c4feaa633'
+    def frameworkVersion = frameworkLocal ? 'local' : 'aa8209d52c'
 
     repositories {
         mavenCentral()
         exclusiveContent {
             forRepositories(frameworkLocal ? mavenLocal() : maven { url = uri('https://jitpack.io') })
-            filter { includeGroup frameworkGroup }
+            filter {
+                includeGroup frameworkGroup
+                includeModule(frameworkLocal ? 'kim.der.relay-cn' : 'com.github.RELAY-CN', 'ASM-Framework')
+            }
         }
     }
     ext.framework = { module -> "${frameworkGroup}:${module}:${frameworkVersion}" }
