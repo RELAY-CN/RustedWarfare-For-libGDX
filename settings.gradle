@@ -1,1 +1,2 @@
 rootProject.name = 'rusted-warfare-lwjgl3'
+include 'Java-Doc'

@@ -1,5 +1,7 @@
 # 测试与排障
 
+本页对应保留 Slick/libRocket 兼容路径的 LWJGL3 桌面探索。下文菜单与对局帧时间是既有历史测量，本轮未重新执行；这些结果不代表 libGDX 新宿主、RmlUi 或 Linux x86 已通过验证。
+
 ## 启动和 Java
 
 在 Windows 上运行以下命令，把原版素材和构建结果复制到 `.cache/test-game/`。原版附带的 JVM、存档和录像会跳过。
