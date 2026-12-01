@@ -1,0 +1,92 @@
+name: Desktop-LwJGL3
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      build_all:
+        description: Build Windows x64, Windows x86 and Linux x64
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+      - name: Build game bundles
+        shell: pwsh
+        env:
+          INPUTS_URL: ${{ secrets.RW_BUILD_INPUTS_URL }}
+          BUILD_ALL: ${{ inputs.build_all }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gradleArgs = @(':Desktop-LwJGL3:build', '--stacktrace')
+          $expected = @('game-lib.jar', 'game-lib-system-java.jar')
+          if ($env:BUILD_ALL -eq 'true') {
+            $gradleArgs = @('--continue', ':Desktop-LwJGL3:check', ':Desktop-LwJGL3:buildAll', '--stacktrace')
+            $expected += 'game-lib-windows-x86.jar', 'game-lib-linux-x64.jar'
+          }
+          if ($env:INPUTS_URL) {
+            $archive = Join-Path $env:RUNNER_TEMP 'game-inputs.zip'
+            $inputsDir = Join-Path $env:RUNNER_TEMP 'game-inputs'
+            Invoke-WebRequest -Uri $env:INPUTS_URL -OutFile $archive
+            Expand-Archive -LiteralPath $archive -DestinationPath $inputsDir
+            $gradleArgs += "-PoriginalDir=$inputsDir/windows"
+            if ($env:BUILD_ALL -eq 'true') {
+              $gradleArgs += "-PnativeDirLinuxX64=$inputsDir/linux-x64"
+            }
+          }
+          gradle @gradleArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($name in $expected) {
+            if (-not (Test-Path -LiteralPath "Desktop-LwJGL3/build/dist/$name" -PathType Leaf)) { throw "Missing Desktop-LwJGL3/build/dist/$name" }
+          }
+      - name: Name Windows x64 downloads
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath 'Desktop-LwJGL3/build/dist/game-lib.jar' -PathType Leaf) {
+            Rename-Item -LiteralPath 'Desktop-LwJGL3/build/dist/game-lib.jar' -NewName 'game-lib-runtime_win-x64.jar'
+          }
+          if (Test-Path -LiteralPath 'Desktop-LwJGL3/build/dist/game-lib-system-java.jar' -PathType Leaf) {
+            Rename-Item -LiteralPath 'Desktop-LwJGL3/build/dist/game-lib-system-java.jar' -NewName 'game-lib_win-x64.jar'
+          }
+      - name: Upload Windows x64 with Java 17
+        if: ${{ !cancelled() && (success() || hashFiles('Desktop-LwJGL3/build/dist/game-lib-runtime_win-x64.jar') != '') }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: Desktop-LwJGL3/build/dist/game-lib-runtime_win-x64.jar
+          archive: false
+          if-no-files-found: error
+      - name: Upload Windows x64 for system Java
+        if: ${{ !cancelled() && (success() || hashFiles('Desktop-LwJGL3/build/dist/game-lib_win-x64.jar') != '') }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: Desktop-LwJGL3/build/dist/game-lib_win-x64.jar
+          archive: false
+          if-no-files-found: error
+      - name: Upload Windows x86
+        if: ${{ !cancelled() && inputs.build_all && (success() || hashFiles('Desktop-LwJGL3/build/dist/game-lib-windows-x86.jar') != '') }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: Desktop-LwJGL3/build/dist/game-lib-windows-x86.jar
+          archive: false
+          if-no-files-found: error
+      - name: Upload Linux x64
+        if: ${{ !cancelled() && inputs.build_all && (success() || hashFiles('Desktop-LwJGL3/build/dist/game-lib-linux-x64.jar') != '') }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: Desktop-LwJGL3/build/dist/game-lib-linux-x64.jar
+          archive: false
+          if-no-files-found: error

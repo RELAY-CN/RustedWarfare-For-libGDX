@@ -1,0 +1,148 @@
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+// 原 APK 保留资源 ID；官方 AAR 的资源与 R 类必须一起编译，不能仅抽取 classes.jar。
+def sdk = providers.gradleProperty('androidSdk').orElse(providers.environmentVariable('ANDROID_HOME'))
+def buildTools = providers.gradleProperty('androidBuildTools').orElse('35.0.0')
+def suffix = System.getProperty('os.name').startsWith('Windows') ? '.exe' : ''
+def aapt = sdk.map { new File(it, "build-tools/${buildTools.get()}/aapt2${suffix}") }
+def platform = sdk.map { new File(it, 'platforms/android-35/android.jar') }
+def original = providers.gradleProperty('originalApk')
+def apktool = providers.gradleProperty('apktoolJar').map { rootProject.file(it) }
+        .orElse(rootProject.layout.projectDirectory.file('.cache/tools/apktool-2.12.1.jar').asFile)
+def apktoolHash = '66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243aeafa'
+def normalized = layout.buildDirectory.file('resources/original-normalized.apk')
+def decoded = layout.buildDirectory.dir('resources/decoded')
+def combined = layout.buildDirectory.dir('resources/combined')
+def compiled = layout.buildDirectory.file('resources/compiled.zip')
+def linked = layout.buildDirectory.file('resources/linked.apk')
+def generated = layout.buildDirectory.dir('generated/resources')
+def packages = layout.buildDirectory.file('resources/packages.txt')
+
+tasks.register('prepareApktool') {
+    outputs.file(apktool)
+    // 每次使用缓存前都核对摘要，不能由 Gradle 的 UP-TO-DATE 跳过完整性校验。
+    outputs.upToDateWhen { false }
+    doLast {
+        def target = apktool.get()
+        if (!target.isFile()) {
+            if (providers.gradleProperty('apktoolJar').isPresent() || gradle.startParameter.offline)
+                throw new GradleException("Missing Apktool 2.12.1: ${target}; supply -PapktoolJar=<jar>")
+            target.parentFile.mkdirs()
+            def temporary = new File(target.parentFile, target.name + '.download')
+            try {
+                def process = new ProcessBuilder('curl', '--fail', '--location', '--silent', '--show-error',
+                        '--connect-timeout', '30', '--max-time', '300', '--output', temporary.absolutePath,
+                        'https://github.com/iBotPeaches/Apktool/releases/download/v2.12.1/apktool_2.12.1.jar').inheritIO().start()
+                if (process.waitFor() != 0) throw new GradleException('Apktool download failed; supply -PapktoolJar=<jar>')
+                if (MessageDigest.getInstance('SHA-256').digest(temporary.bytes).encodeHex().toString() != apktoolHash)
+                    throw new GradleException('Apktool SHA-256 mismatch')
+                java.nio.file.Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally { temporary.delete() }
+        }
+        if (MessageDigest.getInstance('SHA-256').digest(target.bytes).encodeHex().toString() != apktoolHash)
+            throw new GradleException('Apktool SHA-256 mismatch')
+    }
+}
+
+tasks.register('normalizeResources', Exec) {
+    inputs.files(original, aapt)
+    outputs.file(normalized)
+    doFirst {
+        normalized.get().asFile.parentFile.mkdirs()
+        // 1.15-ZX 的 attr 类型名为 c；aapt2 可恢复标准名称，ID 在链接后逐项核对。
+        commandLine aapt.get(), 'optimize', '-o', normalized.get().asFile, file(original.get())
+    }
+}
+tasks.register('decodeResources', JavaExec) {
+    dependsOn 'normalizeResources', 'prepareApktool'
+    classpath = files(apktool)
+    mainClass = 'brut.apktool.Main'
+    inputs.files(normalized, apktool)
+    outputs.dir(decoded)
+    doFirst {
+        args = ['decode', '--no-src', '--no-assets', '--force', '--output', decoded.get().asFile.absolutePath,
+                normalized.get().asFile.absolutePath]
+    }
+}
+tasks.register('mergeResources', Sync) {
+    dependsOn 'decodeResources'
+    from(decoded.map { it.dir('res') })
+    into(combined)
+    inputs.files(configurations.androidBackend)
+    outputs.file(packages)
+    doLast {
+        def namespaces = new LinkedHashSet<String>()
+        configurations.androidBackend.files.findAll { it.name.endsWith('.aar') }.sort().each { aar ->
+            new ZipFile(aar).withCloseable { zip ->
+                def manifest = zip.getEntry('AndroidManifest.xml')
+                def xml = zip.getInputStream(manifest).withCloseable { it.getText('UTF-8') }
+                def match = xml =~ /\bpackage\s*=\s*"([^"]+)"/
+                if (!match.find()) throw new GradleException("AAR manifest package missing: ${aar.name}")
+                namespaces.add(match.group(1))
+                zip.entries().findAll { !it.directory && it.name.startsWith('res/') }.each { entry ->
+                    def path = entry.name.substring(4)
+                    // 不同 AAR 的 values.xml 文件名相同，资源名由 aapt2 统一查重。
+                    if (path.startsWith('values')) {
+                        def slash = path.indexOf('/')
+                        path = path.substring(0, slash + 1) + aar.name.replaceAll('[^A-Za-z0-9_]', '_') + '_' + path.substring(slash + 1)
+                    }
+                    def target = new File(combined.get().asFile, path)
+                    def bytes = zip.getInputStream(entry).withCloseable { it.readAllBytes() }
+                    if (target.exists() && !Arrays.equals(target.bytes, bytes))
+                        throw new GradleException("Conflicting Android resource: ${path}")
+                    target.parentFile.mkdirs(); target.bytes = bytes
+                }
+            }
+        }
+        packages.get().asFile.text = namespaces.join(':')
+    }
+}
+tasks.register('compileResources', Exec) {
+    dependsOn 'mergeResources'
+    inputs.dir(combined)
+    inputs.file(aapt)
+    outputs.file(compiled)
+    doFirst { commandLine aapt.get(), 'compile', '--dir', combined.get().asFile, '-o', compiled.get().asFile }
+}
+tasks.register('linkResources', Exec) {
+    dependsOn 'compileResources'
+    inputs.files(compiled, packages, decoded.map { it.file('AndroidManifest.xml') }, platform, original, aapt)
+    inputs.property('applicationId', androidApplicationId)
+    outputs.file(linked)
+    outputs.dir(generated)
+    doFirst {
+        delete(generated)
+        generated.get().asFile.mkdirs()
+        commandLine aapt.get(), 'link', '-o', linked.get().asFile, '--manifest', decoded.get().file('AndroidManifest.xml').asFile,
+                '-I', platform.get(), '--java', generated.get().asFile, '--custom-package', 'kim.der.relaycn.rwgdx.resources',
+                '--rename-manifest-package', androidApplicationId, '--rename-resources-package', androidApplicationId,
+                '--extra-packages', packages.get().asFile.text, '--auto-add-overlay', compiled.get().asFile
+    }
+    doLast {
+        def resourceIds = { File apk ->
+            def process = new ProcessBuilder(aapt.get().absolutePath, 'dump', 'resources', apk.absolutePath).redirectErrorStream(true).start()
+            def text = process.inputStream.getText('UTF-8')
+            if (process.waitFor() != 0) throw new GradleException("Resource audit failed: ${text}")
+            def result = [:]
+            // aapt2 会在公开资源行追加 PUBLIC；只允许横向空白，避免跨行吞掉下一条资源。
+            (text =~ /(?m)^[\t ]*resource (0x[0-9a-f]+) ([^\s]+)(?:[\t ]+PUBLIC)?[\t ]*\r?$/).each { match ->
+                // 应用包名可变，资源 type/name 与整数 ID 必须保留。
+                result[match[2].tokenize(':').last()] = match[1]
+            }
+            if (result.isEmpty()) throw new GradleException("No resource IDs found: ${apk}")
+            result
+        }
+        def before = resourceIds(file(original.get()))
+        def after = resourceIds(linked.get().asFile)
+        before.each { name, id ->
+            if (after[name] != id) throw new GradleException("Original resource ID changed: ${name} ${id} -> ${after[name]}")
+        }
+        logger.lifecycle("Android resource audit passed: ${before.size()} original IDs preserved")
+    }
+}
+
+sourceSets.main.java.srcDir(generated)
+tasks.named('compileJava') { dependsOn 'linkResources' }
+tasks.named('compileKotlin') { dependsOn 'linkResources' }
+ext.linkedAndroidResources = linked

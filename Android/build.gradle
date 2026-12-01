@@ -1,0 +1,206 @@
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+configurations { gameTools; androidBackend; androidNatives }
+ext.androidApplicationId = 'com.corrodinggames.rts.relaycn.libgdx'
+def nativeAbis = ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64']
+repositories {
+    google {
+        content { includeGroup 'com.android.tools.smali'; includeGroupByRegex 'androidx\\..*' }
+        metadataSources { mavenPom(); artifact(); ignoreGradleMetadataRedirection() }
+    }
+}
+dependencies {
+    implementation project(':Core')
+    implementation project(':RmlUi')
+    gameTools framework('API-Mobile-Hook')
+    androidBackend("com.badlogicgames.gdx:gdx-backend-android:${gdxVersion}") {
+        exclude group: 'com.badlogicgames.gdx', module: 'gdx'
+        exclude group: 'org.jetbrains.kotlin'
+        exclude group: 'org.jetbrains', module: 'annotations'
+    }
+    // POM 解析取得的是 Kotlin 元数据包，AndroidX 的实际注解类在 JVM 制品中。
+    androidBackend('androidx.annotation:annotation-jvm:1.6.0') { transitive = false }
+    nativeAbis.each { abi ->
+        androidNatives "com.badlogicgames.gdx:gdx-platform:${gdxVersion}:natives-${abi}"
+        androidNatives "com.badlogicgames.gdx:gdx-freetype-platform:${gdxVersion}:natives-${abi}"
+    }
+    compileOnly files(providers.gradleProperty('originalAndroidJar'))
+    compileOnly files(providers.gradleProperty('androidSdk').orElse(providers.environmentVariable('ANDROID_HOME')).map { new File(it, 'platforms/android-35/android.jar') })
+}
+
+def androidLibraries = layout.buildDirectory.dir('android-libraries')
+def androidGl = tasks.register('androidGl') {
+    inputs.files configurations.androidBackend
+    outputs.dir androidLibraries
+    doLast {
+        delete androidLibraries
+        configurations.androidBackend.files.findAll { it.name.endsWith('.aar') }.each { dependency ->
+            copy {
+                from zipTree(dependency)
+                include 'classes.jar', 'libs/*.jar'
+                into new File(androidLibraries.get().asFile, dependency.name)
+            }
+        }
+    }
+}
+// 各依赖保留独立 JAR，R8 分别读取其规则并检查重复类，避免展平时丢失元数据。
+dependencies {
+    implementation files(provider {
+        configurations.androidBackend.files.findAll { it.name.endsWith('.jar') } +
+                fileTree(androidLibraries).matching { include '**/*.jar' }.files
+    }).builtBy(androidGl)
+}
+apply from: 'resources.gradle'
+def sdkRoot = providers.gradleProperty('androidSdk').orElse(providers.environmentVariable('ANDROID_HOME'))
+def sdkTools = providers.gradleProperty('androidBuildTools').orElse('35.0.0')
+def androidJar = sdkRoot.map { new File(it, 'platforms/android-35/android.jar') }
+def toolsDir = sdkRoot.map { new File(it, 'build-tools/' + sdkTools.get()) }
+def original = providers.gradleProperty('originalApk')
+def dex = layout.buildDirectory.file('game/classes.dex')
+def manifest = layout.buildDirectory.file('game/AndroidManifest.xml')
+def optimized = layout.buildDirectory.file('game/backend.zip')
+
+tasks.register('patchGame', JavaExec) {
+    mainClass = 'kim.der.relaycn.rwframework.pe.HostedAndroidApk'
+    classpath = configurations.gameTools
+    inputs.file(original)
+    inputs.property('applicationId', androidApplicationId)
+    outputs.file(dex)
+    outputs.file(manifest)
+    doFirst { args file(original.get()).absolutePath, dex.get().asFile.parentFile.absolutePath, androidApplicationId }
+}
+
+tasks.register('shrinkBackend', JavaExec) {
+    dependsOn jar
+    mainClass = 'com.android.tools.r8.R8'
+    classpath = files(toolsDir.map { new File(it, 'lib/d8.jar') })
+    inputs.files(configurations.runtimeClasspath, tasks.jar.archiveFile, androidJar, file('backend.pro'), providers.gradleProperty('originalAndroidJar'))
+    outputs.file(optimized)
+    doFirst {
+        optimized.get().asFile.parentFile.mkdirs()
+        args = ['--release', '--min-api', '21', '--lib', androidJar.get().absolutePath,
+                '--lib', file(providers.gradleProperty('originalAndroidJar').get()).absolutePath, '--pg-conf', file('backend.pro').absolutePath,
+                '--output', optimized.get().asFile.absolutePath, tasks.jar.archiveFile.get().asFile.absolutePath] +
+                configurations.runtimeClasspath.files.collect { it.absolutePath }
+    }
+}
+def merged = layout.buildDirectory.dir('merged')
+tasks.register('mergeDex', JavaExec) {
+    dependsOn 'patchGame', 'shrinkBackend'
+    mainClass = 'com.android.tools.r8.D8'
+    classpath = files(toolsDir.map { new File(it, 'lib/d8.jar') })
+    inputs.files(dex, optimized, androidJar)
+    outputs.dir(merged)
+    doFirst {
+        delete merged
+        merged.get().asFile.mkdirs()
+        args '--release', '--min-api', '21', '--lib', androidJar.get().absolutePath,
+                '--output', merged.get().asFile.absolutePath, dex.get().asFile.absolutePath, optimized.get().asFile.absolutePath
+    }
+}
+def unsigned = layout.buildDirectory.file('game/unsigned.apk')
+tasks.register('assembleUnsigned') {
+    dependsOn 'mergeDex'
+    inputs.files(original, manifest, merged, linkedAndroidResources, tasks.jar.archiveFile, configurations.runtimeClasspath, configurations.androidNatives)
+    outputs.file(unsigned)
+    doLast {
+        def services = [:].withDefault { new LinkedHashSet<String>() }
+        (configurations.runtimeClasspath.files + tasks.jar.archiveFile.get().asFile).each { jarFile ->
+            new ZipFile(jarFile).withCloseable { jar ->
+                jar.entries().findAll { !it.directory && it.name.startsWith('META-INF/services/') }.each { entry ->
+                    jar.getInputStream(entry).withCloseable { input ->
+                        input.getText('UTF-8').readLines().collect { it.split('#', 2)[0].trim() }.findAll { it }.each { services[entry.name].add(it) }
+                    }
+                }
+            }
+        }
+        new ZipFile(file(original.get())).withCloseable { apk ->
+            new ZipOutputStream(unsigned.get().asFile.newOutputStream()).withCloseable { out ->
+                apk.entries().each { entry ->
+                    if (entry.name ==~ /classes\d*\.dex/ || entry.name == 'AndroidManifest.xml' || entry.name == 'resources.arsc' || entry.name.startsWith('res/') || entry.name.startsWith('META-INF/services/') || entry.name ==~ /(?i)META-INF\/(MANIFEST\.MF|[^\/]+\.(RSA|SF|DSA|EC))/) return
+                    def copy = new ZipEntry(entry.name)
+                    if (entry.method == ZipEntry.STORED) {
+                        copy.method = ZipEntry.STORED
+                        copy.size = entry.size
+                        copy.crc = entry.crc
+                    }
+                    out.putNextEntry(copy)
+                    apk.getInputStream(entry).withCloseable { it.transferTo(out) }
+                    out.closeEntry()
+                }
+                out.putNextEntry(new ZipEntry('AndroidManifest.xml'))
+                manifest.get().asFile.withInputStream { it.transferTo(out) }
+                out.closeEntry()
+                new ZipFile(linkedAndroidResources.get().asFile).withCloseable { resources ->
+                    resources.entries().findAll { !it.directory && (it.name == 'resources.arsc' || it.name.startsWith('res/')) }.each { entry ->
+                        def copy = new ZipEntry(entry.name)
+                        if (entry.method == ZipEntry.STORED) {
+                            copy.method = ZipEntry.STORED; copy.size = entry.size; copy.crc = entry.crc
+                        }
+                        out.putNextEntry(copy)
+                        resources.getInputStream(entry).withCloseable { it.transferTo(out) }; out.closeEntry()
+                    }
+                }
+                fileTree(merged).matching { include 'classes*.dex' }.files.sort().each { file ->
+                    out.putNextEntry(new ZipEntry(file.name)); file.withInputStream { it.transferTo(out) }; out.closeEntry()
+                }
+                services.each { name, providers ->
+                    out.putNextEntry(new ZipEntry(name)); out.write((providers.join('\n') + '\n').getBytes('UTF-8')); out.closeEntry()
+                }
+                configurations.androidNatives.files.each { nativeJar ->
+                    def abi = nativeAbis.find { nativeJar.name.endsWith("natives-${it}.jar") }
+                    if (abi == null) throw new GradleException("Unknown native ABI: ${nativeJar.name}")
+                    new ZipFile(nativeJar).withCloseable { jar ->
+                        jar.entries().findAll { !it.directory && it.name.endsWith('.so') }.each { entry ->
+                            out.putNextEntry(new ZipEntry("lib/${abi}/${entry.name.tokenize('/').last()}"))
+                            jar.getInputStream(entry).withCloseable { it.transferTo(out) }; out.closeEntry()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+def aligned = layout.buildDirectory.file('game/aligned.apk')
+def signed = layout.buildDirectory.file('outputs/rusted-warfare-libgdx-debug.apk')
+def key = layout.buildDirectory.file('signing/debug.keystore')
+tasks.register('alignApk', Exec) {
+    dependsOn 'assembleUnsigned'
+    inputs.file(unsigned)
+    outputs.file(aligned)
+    doFirst {
+        def suffix = System.getProperty('os.name').startsWith('Windows') ? '.exe' : ''
+        commandLine new File(toolsDir.get(), 'zipalign' + suffix), '-f', '4', unsigned.get().asFile, aligned.get().asFile
+    }
+}
+tasks.register('debugKey', Exec) {
+    outputs.file(key)
+    onlyIf { !key.get().asFile.exists() }
+    doFirst {
+        key.get().asFile.parentFile.mkdirs()
+        def suffix = System.getProperty('os.name').startsWith('Windows') ? '.exe' : ''
+        commandLine new File(System.getProperty('java.home'), 'bin/keytool' + suffix), '-genkeypair', '-keystore', key.get().asFile,
+            '-storepass', 'android', '-keypass', 'android', '-alias', 'androiddebugkey', '-keyalg', 'RSA',
+            '-keysize', '2048', '-validity', '10000', '-dname', 'CN=Android Debug,O=Android,C=US'
+    }
+}
+tasks.register('signDebug', JavaExec) {
+    dependsOn 'alignApk', 'debugKey'
+    classpath = files(toolsDir.map { new File(it, 'lib/apksigner.jar') })
+    mainClass = 'com.android.apksigner.ApkSignerTool'
+    inputs.files(aligned, key)
+    outputs.file(signed)
+    doFirst {
+        signed.get().asFile.parentFile.mkdirs()
+        args 'sign', '--ks', key.get().asFile.absolutePath, '--ks-pass', 'pass:android', '--out', signed.get().asFile.absolutePath, aligned.get().asFile.absolutePath
+    }
+}
+tasks.register('bundleDebug', JavaExec) {
+    dependsOn 'signDebug'
+    classpath = files(toolsDir.map { new File(it, 'lib/apksigner.jar') })
+    mainClass = 'com.android.apksigner.ApkSignerTool'
+    doFirst { args 'verify', '--verbose', signed.get().asFile.absolutePath }
+}
