@@ -5,9 +5,6 @@ plugins {
 }
 
 def frameworkGroup = 'com.github.RELAY-CN.RustedWarfare-Framework-Api'
-dokka.dokkaPublications.named('html') {
-    outputDirectory.set(layout.projectDirectory.dir('Java-Doc/pages/snapshot'))
-}
 def frameworkLocal = providers.gradleProperty('frameworkLocal').isPresent()
 def frameworkVersion = frameworkLocal ? 'local' : '72b6a06ac2'
 
@@ -116,8 +113,8 @@ configurations.portableTestImplementation.extendsFrom configurations.patcherImpl
 configurations.portableTestRuntimeOnly.extendsFrom configurations.testRuntimeOnly
 
 dependencies {
-    bundled "${frameworkGroup}:api-pc-hook:${frameworkVersion}"
-    patcherImplementation "${frameworkGroup}:pc-patch-tools:${frameworkVersion}"
+    bundled "${frameworkGroup}:API-Desktop-Hook:${frameworkVersion}"
+    patcherImplementation "${frameworkGroup}:API-Desktop-Tools:${frameworkVersion}"
     bundled 'org.jetbrains.kotlin:kotlin-stdlib:2.4.21'
     bundled 'org.jspecify:jspecify:1.0.0'
     modules.each {
