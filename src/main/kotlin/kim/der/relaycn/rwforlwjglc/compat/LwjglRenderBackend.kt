@@ -1,6 +1,8 @@
 package kim.der.relaycn.rwforlwjglc.compat
 
 import kim.der.relaycn.rwframework.desktop.DesktopBackend
+import kim.der.relaycn.rwframework.desktop.AfterSwapFrameLimiter
+import kim.der.relaycn.rwframework.desktop.DesktopMenuBackend
 import kim.der.relaycn.rwforlwjglc.runtime.RuntimeFixes
 import kim.der.relaycn.rwforlwjglc.runtime.TextureResources
 import org.lwjgl.opengl.GL11
@@ -11,7 +13,8 @@ import org.lwjgl.opengl.GL20
 import org.lwjgl.opengl.GL30
 
 /** 使用当前窗口的兼容上下文，与 Slick 固定管线共享 GL 状态。 */
-class LwjglRenderBackend : DesktopBackend {
+class LwjglRenderBackend : DesktopBackend, AfterSwapFrameLimiter, DesktopMenuBackend by LwjglMenuBackend {
+    override fun limitAfterSwap(fps: Int) = Display.limitAfterSwap(fps)
     override fun initialize() = RuntimeFixes.initialize()
     override fun closeAudioStreams(stream: Any) = RuntimeFixes.closeAudioStreams(stream)
     override fun prepareChatFont(rocket: Any) = RuntimeFixes.prepareChatFont(rocket)
