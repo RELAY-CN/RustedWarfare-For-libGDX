@@ -1,6 +1,15 @@
-/Java-Doc/pages/
+/Java-Doc/*
+!/Java-Doc/build.gradle.kts
 .gradle/
 .kotlin/
 **/build/
 local.properties
 *.keystore
+/.cache/
+/.tools/
+/.codex-tasks/
+AGENTS.md
+CLAUDE.md
+*.hprof
+hs_err_pid*.log
+*.jfr

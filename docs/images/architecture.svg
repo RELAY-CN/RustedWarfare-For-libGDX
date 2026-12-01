@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="570" viewBox="0 0 1000 570" role="img" aria-labelledby="title desc">
+  <title id="title">Rusted Warfare libGDX 宿主与 UI 架构</title>
+  <desc id="desc">桌面和 Android 官方 libGDX 后端提供宿主，GameUiController 连接 Scene2D 或 RmlUi 界面与平台 GameClient，原版引擎通过 Core 绘图。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8" fill="none" stroke="#7dd3cf" stroke-width="1.5"/></marker>
+  </defs>
+  <rect width="1000" height="570" rx="18" fill="#101c29"/>
+  <g font-family="Microsoft YaHei,Segoe UI,sans-serif">
+    <text x="40" y="48" font-size="25" font-weight="700" fill="#f2f6fa">Rusted Warfare · libGDX</text>
+    <text x="40" y="76" font-size="14" fill="#b1c3d3">源码职责原理图 · 桌面与 Android 共用绘图和可替换 UI</text>
+    <rect x="40" y="100" width="445" height="80" rx="12" fill="#1e3549" stroke="#547d98"/>
+    <text x="62" y="132" font-size="19" fill="#f2f6fa">Desktop · Lwjgl3Application</text>
+    <text x="62" y="158" font-size="14" fill="#b1c3d3">窗口 / 输入 / 帧循环 / 音频</text>
+    <rect x="515" y="100" width="445" height="80" rx="12" fill="#1e3549" stroke="#547d98"/>
+    <text x="537" y="132" font-size="19" fill="#f2f6fa">Android · AndroidApplication</text>
+    <text x="537" y="158" font-size="14" fill="#b1c3d3">EGL / 触摸 / 生命周期 / renderer / client</text>
+    <path d="M262 180 V206 H500 V226 M737 180 V206 H500" fill="none" stroke="#7dd3cf" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="200" y="230" width="600" height="75" rx="12" fill="#153e42" stroke="#7dd3cf"/>
+    <text x="225" y="261" font-size="20" fill="#f2f6fa">Framework API · GameUiController + UiHost</text>
+    <text x="225" y="287" font-size="14" fill="#b1ddd8">界面生命周期 / 命令 / 快照 / 事件</text>
+    <path d="M340 305 V330 H262 V348 M660 305 V330 H737 V348" fill="none" stroke="#7dd3cf" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="40" y="352" width="445" height="82" rx="12" fill="#1e3549" stroke="#547d98"/>
+    <text x="62" y="384" font-size="19" fill="#f2f6fa">GameUi · Scene2D / RmlUi</text>
+    <text x="62" y="411" font-size="14" fill="#b1c3d3">通过 GameUiFactory 替换界面</text>
+    <rect x="515" y="352" width="445" height="82" rx="12" fill="#1e3549" stroke="#547d98"/>
+    <text x="537" y="384" font-size="19" fill="#f2f6fa">平台 GameClient → 原版引擎</text>
+    <text x="537" y="411" font-size="14" fill="#b1c3d3">Core · GdxCanvas / GdxImage / GdxPaint</text>
+    <rect x="40" y="470" width="920" height="64" rx="10" fill="#302c26" stroke="#b69d67"/>
+    <text x="60" y="496" font-size="14" fill="#f0dab0">RmlUi · JNI 几何 / 纹理 / 裁剪 / 输入 · Linux 32/64 位原生库已编译</text>
+    <text x="60" y="519" font-size="14" fill="#c9bdab">Desktop-LwJGL3 · 普通 Gradle 子模块 · Slick / libRocket 兼容路径</text>
+  </g>
+</svg>

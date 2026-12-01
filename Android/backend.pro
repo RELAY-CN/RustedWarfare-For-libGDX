@@ -1,0 +1,18 @@
+-keep class kim.der.relaycn.rwgdx.host.RwGdxActivity { *; }
+-keep class kim.der.relaycn.rwgdx.host.DefaultAndroidGameIntegration { *; }
+-keep class kim.der.relaycn.rwgdx.ui.DefaultGameUiFactory { *; }
+-keep class kim.der.relaycn.rwgdx.rmlui.** { *; }
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+-keep class com.badlogic.gdx.backends.android.AndroidInput { *; }
+-keep interface kim.der.relaycn.rwframework.ui.GameUiFactory { *; }
+-keepclassmembers class com.badlogic.gdx.backends.android.AndroidApplication { *; }
+# Scene2D 的 ReflectionPool 用 Class 对象查找无参构造，允许 R8 改名。
+-keep,allowobfuscation class com.badlogic.gdx.graphics.g2d.GlyphLayout$GlyphRun { public <init>(); }
+-keep,allowobfuscation class com.badlogic.gdx.scenes.scene2d.InputEvent { public <init>(); }
+-keep,allowobfuscation class com.badlogic.gdx.scenes.scene2d.Stage$TouchFocus { public <init>(); }
+-keep,allowobfuscation class com.badlogic.gdx.scenes.scene2d.utils.ChangeListener$ChangeEvent { public <init>(); }
+-keep,allowobfuscation class com.badlogic.gdx.scenes.scene2d.utils.FocusListener$FocusEvent { public <init>(); }
+-keep,allowobfuscation class com.badlogic.gdx.scenes.scene2d.ui.Table$DebugRect { public <init>(); }
+-keep,allowobfuscation class com.badlogic.gdx.math.Rectangle { public <init>(); }
+-keep,allowobfuscation class com.badlogic.gdx.utils.Array { public <init>(); }
+-dontwarn org.jetbrains.annotations.**

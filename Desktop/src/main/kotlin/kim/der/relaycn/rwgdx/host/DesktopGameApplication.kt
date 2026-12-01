@@ -1,0 +1,160 @@
+package kim.der.relaycn.rwgdx.host
+
+import android.content.ServerContext
+import android.graphics.Point
+import android.os.Looper
+import com.badlogic.gdx.ApplicationAdapter
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.Input
+import com.badlogic.gdx.InputAdapter
+import com.corrodinggames.rts.appFramework.g
+import com.corrodinggames.rts.gameFramework.l
+import com.corrodinggames.rts.gameFramework.n
+import kim.der.relaycn.rwframework.ui.*
+import kim.der.relaycn.rwgdx.audio.DesktopSoundFactory
+import kim.der.relaycn.rwgdx.audio.DesktopMusicFactory
+import kim.der.relaycn.rwgdx.graphics.DesktopGameRenderer
+import kim.der.relaycn.rwgdx.graphics.GameFonts
+import kim.der.relaycn.rwgdx.ui.DefaultGameUiFactory
+import java.util.ServiceLoader
+import java.util.concurrent.CompletableFuture
+
+class DesktopGameApplication : ApplicationAdapter(), UiHost {
+    private lateinit var engine: l
+    private lateinit var view: DesktopGameView
+    private lateinit var client: DesktopGameClient
+    private lateinit var ui: GameUiController
+    private lateinit var renderer: DesktopGameRenderer
+    private lateinit var sounds: DesktopSoundFactory
+    private lateinit var music: DesktopMusicFactory
+    private val gameKeys = mutableSetOf<Int>()
+    private val gameButtons = mutableSetOf<Int>()
+    private var pointerX = 0f
+    private var pointerY = 0f
+    override val width get() = Gdx.graphics.width
+    override val height get() = Gdx.graphics.height
+    override val density get() = Gdx.graphics.density
+    override fun post(action: Runnable) = Gdx.app.postRunnable(action)
+    override fun requestExit() = Gdx.app.exit()
+    override fun requestTextInput(title: String, initialText: String, completed: (String?) -> Unit) {
+        Gdx.input.getTextInput(object : Input.TextInputListener {
+            override fun input(text: String) = post(Runnable { completed(text) })
+            override fun canceled() = post(Runnable { completed(null) })
+        }, title, initialText, "")
+    }
+
+    override fun create() {
+        // 与 Main.g 的 Looper 等价，但不启动原窗口或脚本 UI。
+        val ready = CompletableFuture<Unit>()
+        Thread({
+            try { l.aq(); Looper.a(); ready.complete(Unit); Looper.c() }
+            catch (failure: Throwable) { ready.completeExceptionally(failure); throw failure }
+        }, "rw-android-looper").apply { isDaemon = true; start() }
+        ready.join()
+        l.aU = true; l.bb = true; l.aX = true; l.aW = true; l.aY = true
+        renderer = DesktopGameRenderer()
+        renderer.configureFont(GameFonts.resolve())
+        l.bh = renderer
+        sounds = DesktopSoundFactory()
+        music = DesktopMusicFactory()
+        com.corrodinggames.rts.gameFramework.a.e.c = sounds
+        com.corrodinggames.rts.gameFramework.am.a = music
+        l.ck = Point(width, height)
+        engine = l.a(ServerContext(), object : n() {
+            override fun a(message: String, severity: Int) = emit(GameEvent.Notice("游戏", message))
+            override fun a(title: String, message: String) = emit(GameEvent.Notice(title, message))
+            override fun a(message: String, loading: Boolean) = emit(GameEvent.Loading(message))
+            override fun a(failure: Throwable) = emit(GameEvent.Error(failure.toString()))
+        })
+        val menu = object : g() {
+            override fun c(option: Int) = d(option)
+            override fun d(option: Int) {
+                if (option == 2 || option == 15 || option == 20) client.submit(GameCommand.PauseGame) { }
+                else client.emit(GameEvent.Notice("游戏菜单", "菜单操作 $option 尚未提供展示入口"))
+            }
+            override fun m() { client.submit(GameCommand.PauseGame) { } }
+        }
+        view = DesktopGameView(menu)
+        engine.a(null, view, true)
+        client = DesktopGameClient(engine, view, this)
+        ui = GameUiController(client, this)
+        val id = System.getProperty("rw.ui", "libgdx")
+        val factory = if (id == "libgdx") DefaultGameUiFactory() else
+            ServiceLoader.load(GameUiFactory::class.java).firstOrNull { it.id == id }
+                ?: error("找不到 GameUiFactory: $id")
+        ui.replace(factory.create())
+        Gdx.input.inputProcessor = object : InputAdapter() {
+            override fun keyDown(keycode: Int) = input(UiInput.KeyDown(keycode)) {
+                if (gameKeys.add(keycode)) engine.b(keycode, true)
+            }
+            override fun keyUp(keycode: Int): Boolean {
+                ui.input(UiInput.KeyUp(keycode))
+                if (gameKeys.remove(keycode)) engine.b(keycode, false)
+                return true
+            }
+            override fun keyTyped(character: Char) = ui.input(UiInput.Character(character))
+            override fun touchDown(x: Int, y: Int, pointer: Int, button: Int) =
+                input(UiInput.PointerDown(x, y, pointer, button)) {
+                    pointerX = x.toFloat(); pointerY = y.toFloat()
+                    if (gameButtons.add(button)) view.pointer.a(pointerX, pointerY, true, button + 1)
+                }
+            override fun touchUp(x: Int, y: Int, pointer: Int, button: Int): Boolean {
+                ui.input(UiInput.PointerUp(x, y, pointer, button))
+                if (gameButtons.remove(button)) view.pointer.a(x.toFloat(), y.toFloat(), false, button + 1)
+                return true
+            }
+            override fun touchDragged(x: Int, y: Int, pointer: Int) =
+                input(UiInput.PointerDrag(x, y, pointer)) { movePointer(x, y) }
+            override fun mouseMoved(x: Int, y: Int) =
+                input(UiInput.PointerMove(x, y)) { movePointer(x, y) }
+            override fun scrolled(x: Float, y: Float) = input(UiInput.Scroll(x, y)) { engine.k((-y * 120).toInt()) }
+            private fun input(event: UiInput, action: () -> Unit): Boolean {
+                if (!ui.input(event)) action()
+                return true
+            }
+        }
+        resize(width, height)
+    }
+    private fun movePointer(x: Int, y: Int) {
+        pointerX = x.toFloat(); pointerY = y.toFloat()
+        view.pointer.a(pointerX, pointerY)
+    }
+    private fun releaseGameInput() {
+        // 菜单和失焦会接管后续事件；送给引擎的按下必须始终配对释放。
+        gameKeys.forEach { engine.b(it, false) }; gameKeys.clear()
+        gameButtons.forEach { view.pointer.a(pointerX, pointerY, false, it + 1) }; gameButtons.clear()
+    }
+    private fun emit(event: GameEvent) {
+        if (::client.isInitialized) post(Runnable { client.emit(event) })
+        else Gdx.app.log("RustedWarfare", event.toString())
+    }
+    override fun render() {
+        val millis = (Gdx.graphics.deltaTime * 1000).toInt().coerceAtLeast(1)
+        val ticks = millis * 0.060000002f
+        renderer.beginFrame()
+        try {
+            // aY 禁止原引擎自建游戏线程，每一帧只推进一次。
+            // 菜单使用完整 UI；不绘制被遮住的原版菜单背景地图。
+            if (engine.bG && !engine.bH) engine.a(ticks, millis)
+            else { engine.bX.b(ticks); engine.bN.a(ticks) }
+        } finally { renderer.endFrame() }
+        client.refresh()
+        if (client.snapshot().phase != GamePhase.PLAYING) releaseGameInput()
+        ui.render(Gdx.graphics.deltaTime)
+    }
+    override fun resize(width: Int, height: Int) {
+        if (!::engine.isInitialized || width <= 0 || height <= 0) return
+        renderer.resize(width, height); engine.b(width, height); engine.X()
+        if (::ui.isInitialized) ui.resize(width, height)
+    }
+    override fun pause() { releaseGameInput(); if (::ui.isInitialized) ui.pause() }
+    override fun resume() { if (::ui.isInitialized) ui.resume() }
+    override fun dispose() {
+        releaseGameInput()
+        if (::ui.isInitialized) ui.close()
+        if (::client.isInitialized) client.close()
+        if (::music.isInitialized) music.close()
+        if (::sounds.isInitialized) sounds.close()
+        if (::renderer.isInitialized) renderer.close()
+    }
+}
