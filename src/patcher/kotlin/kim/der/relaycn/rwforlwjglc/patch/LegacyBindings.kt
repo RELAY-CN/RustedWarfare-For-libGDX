@@ -2,7 +2,6 @@ package kim.der.relaycn.rwforlwjglc.patch
 
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassWriter
-import org.objectweb.asm.FieldVisitor
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.commons.ClassRemapper
@@ -131,22 +130,6 @@ object LegacyBindings {
                             super.visitMethodInsn(code, type, method, descriptor, interfaceCall)
                         }
                     }
-                }
-                override fun visitField(
-                    access: Int,
-                    name: String,
-                    descriptor: String,
-                    signature: String?,
-                    value: Any?,
-                ): FieldVisitor? {
-                    var flags = access
-                    if (reader.className.endsWith("/ThreadedWrappingAudioInputStream") &&
-                        name in setOf("isClosed", "sourceEnded")
-                    ) {
-                        flags = flags or Opcodes.ACC_VOLATILE
-                        changed = true
-                    }
-                    return super.visitField(flags, name, descriptor, signature, value)
                 }
             },
             0,

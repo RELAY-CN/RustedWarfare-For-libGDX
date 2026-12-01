@@ -1,6 +1,7 @@
 package kim.der.relaycn.rwforlwjglc.patch
 
 import kim.der.relaycn.rwframework.patch.DesktopGameJar
+import kim.der.relaycn.rwframework.patch.patchDesktopMenu
 import java.io.File
 import java.nio.file.Path
 
@@ -14,10 +15,10 @@ object GamePatcher {
             dependencies = args.drop(5).map { Path.of(it) },
             classDirectories = args[2].split(File.pathSeparatorChar).map { Path.of(it) },
             replacedLibraries = setOf("lwjgl.jar", "lwjgl_util.jar", "lwjgl_util_applet.jar", "jinput.jar", "natives-linux.jar", "jnlp.jar"),
-            metadata = listOf("ASM-Framework=0.0.2", "LWJGL=3.4.3"),
+            metadata = listOf("LWJGL=3.4.3"),
             platformEntries = { entries -> PlatformNatives.collect(args[3], Path.of(args[4]), entries) },
-        ) { type, bytes, _ ->
-            val desktop = DesktopFrameBindings.apply(type, bytes)
+        ) { type, bytes, hierarchy ->
+            val desktop = patchDesktopMenu(type, bytes, hierarchy)
             LegacyBindings.remap(OffscreenBindings.apply(type, desktop))
         }
     }
