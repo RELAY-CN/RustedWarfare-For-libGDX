@@ -22,4 +22,4 @@ gradle :android:bundleDebug "-PoriginalApk=/games/RustedWarfare-1.15.apk" "-Pand
 
 产物在 `android/build/outputs/rusted-warfare-libgdx-debug.apk`。调试签名存放在本机的 `android/build/signing/`。安装到测试设备时，Android 会检查已有同包名应用的签名。
 
-依赖默认从 JitPack 按提交版本解析。本机开发框架时先在框架仓库运行 `gradle publishToMavenLocal`，再在上面的命令中加 `-PframeworkLocal`。
+依赖默认从 JitPack 按提交版本解析。本地联调时，先将 ASM-F 发布为 `local`，在 Framework-Api 运行 `gradle publishToMavenLocal -PasmLocal`，再在上面的命令中加 `-PframeworkLocal`。
