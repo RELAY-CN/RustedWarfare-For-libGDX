@@ -5,13 +5,16 @@ plugins {
 
 def frameworkGroup = 'com.github.RELAY-CN.RustedWarfare-Framework-Api'
 def frameworkLocal = providers.gradleProperty('frameworkLocal').isPresent()
-def frameworkVersion = frameworkLocal ? 'local' : '5c4feaa633'
+def frameworkVersion = frameworkLocal ? 'local' : 'aa8209d52c'
 
 repositories {
     mavenCentral()
     exclusiveContent {
         forRepositories(frameworkLocal ? mavenLocal() : maven { url = uri('https://jitpack.io') })
-        filter { includeGroup frameworkGroup }
+        filter {
+            includeGroup frameworkGroup
+            includeModule(frameworkLocal ? 'kim.der.relay-cn' : 'com.github.RELAY-CN', 'ASM-Framework')
+        }
     }
 }
 
@@ -79,7 +82,7 @@ sourceSets {
         kotlin.include '**/AL.kt', '**/FramePacer.kt', '**/Keyboard.kt', '**/LegacyGL.kt', '**/NativeExceptions.kt',
                 '**/WindowsIme.kt', '**/WeakResourceList.kt', '**/LegacyBindings.kt', '**/OffscreenBindings.kt',
                 '**/LinkageAudit.kt', '**/PlatformNatives.kt', '**/KeyboardTest.kt', '**/WeakResourceListTest.kt',
-                '**/PlatformNativesTest.kt', '**/FramePacerTest.kt', '**/DesktopFrameBindings.kt'
+                '**/PlatformNativesTest.kt', '**/FramePacerTest.kt'
     }
     patcher {
         java.srcDir 'src/patcher/java'

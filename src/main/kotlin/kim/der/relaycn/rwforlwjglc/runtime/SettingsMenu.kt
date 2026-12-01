@@ -1,6 +1,7 @@
 package kim.der.relaycn.rwforlwjglc.runtime
 
 import com.Element
+import com.ElementDocument
 import com.LibRocket
 import com.corrodinggames.librocket.scripts.ScriptEngine
 import java.io.IOException
@@ -26,20 +27,18 @@ object SettingsMenu {
     }
 
     @JvmStatic
-    fun open(rocket: LibRocket, path: String?, metadata: HashMap<*, *>?) {
+    fun open(rocket: LibRocket, path: String?, metadata: HashMap<*, *>?): ElementDocument? {
         val menu = rocket.activeDocument
         if (path != PLACEHOLDER || metadata != null || menu?.documentPath != MAIN ||
             !matches(rocket.getDocumentPath(MAIN), 10817, MAIN_HASH) ||
             !matches(rocket.getDocumentPath(PLACEHOLDER), 4059, PLACEHOLDER_HASH) ||
             !matches(rocket.getDocumentPath(SETTINGS), 22724, SETTINGS_HASH)
         ) {
-            rocket.setDocument(path, metadata)
-            return
+            return rocket.setDocument(path, metadata)
         }
         val button = menu.getElementById("settingsButton")
         if (button == null) {
-            rocket.setDocument(path, metadata)
-            return
+            return rocket.setDocument(path, metadata)
         }
         // 先把原版的加载提示画在按钮上。解析整页 RML 和生成中文字形都会占用渲染线程。
         button.setInnerRML("<p>...</p>")
@@ -48,6 +47,7 @@ object SettingsMenu {
                 rocket.setDocument(SETTINGS)
             }
         }.framesDelay = 1
+        return null
     }
 
     private fun matches(name: String, size: Long, hash: String): Boolean {

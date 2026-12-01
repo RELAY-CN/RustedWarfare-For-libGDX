@@ -2,7 +2,7 @@
 
 ## 构建输入
 
-框架的 PC hook 和组包工具默认从 JitPack 获取，修订固定在 `build.gradle`。开发框架时先在框架仓库运行 `gradle publishToMavenLocal`，再在本仓库的命令中加上 `-PframeworkLocal`。
+框架的 PC hook 和组包工具默认从 JitPack 获取，修订固定在 `build.gradle`。本地联调时，先将 ASM-F 发布为 `local`，在 Framework-Api 运行 `gradle publishToMavenLocal -PasmLocal`，再在本仓库的命令中加上 `-PframeworkLocal`。
 
 使用 JDK 25 和 Gradle 9.2.1。直接运行 `gradle build` 即可。Gradle 从 `libs/1.15/` 读取原版 `game-lib.jar` 和 `libs/*.jar`，从 `libs/natives/<平台-架构>/` 读取对应的 Rocket、Steam 和配套原生库。LWJGL 3 和编译工具从 Maven 下载。
 
@@ -61,7 +61,7 @@ linux-x64/           Linux x64 的游戏原生库
 
 - `patch/GamePatcher.kt` 注册 ASM-Framework mixin 并组装运行包。`build/runtime/patches.txt` 列出 Windows x64 的改动，其他目标的清单位于 `build/runtime/<目标>/`。包内清单是 `META-INF/rw-patches.txt`。触及原版玩法包或网络包中的类会使构建失败。
 - `patch/LegacyBindings.kt` 改写 LWJGL 2 调用，`patch/OffscreenBindings.kt` 接管 Slick 的离屏绘制。子图复用父图的纹理与绘图上下文。窗口重建后，从当前 OpenGL 上下文读取扩展信息。
-- `patch/DesktopFrameBindings.kt` 将主循环的限帧等待移到交换缓冲区之后，并缩小 libRocket 查找焦点的范围。`runtime/SettingsMenu.kt` 核对主菜单、设置页和过渡页的内容后才启用按钮加载提示。返回设置时仍由原版读取各项配置。
+- 框架的 `FramePacingMixin` 将限帧交给 LWJGL3，等待在交换缓冲区之后执行。`GamePatcher` 选用框架的菜单补丁，`LwjglMenuBackend` 处理焦点子树、附加绘制和设置页。`SettingsMenu` 核对三个原版 RML 文件后才启用延迟加载；其他页面仍由原版打开。
 - `runtime/TextureResources.kt` 在渲染线程回收纹理、FBO 和离屏窗口。`patch/BattleroomFontMixin.kt` 在房间文档加载时启用原版的中文字体样式。Windows 的候选窗位置由 `runtime/WindowsIme.kt` 按 GLFW 客户区坐标计算。
 - 原版 EXE 通过 `com.corrodinggames.rts.java.Main` 进入引导层，`java -jar` 通过 manifest 进入同一个 `Launcher`。引导类使用 Java 8 字节码，游戏运行包需要 Java 17 或更高版本。项目自己的包名为 `kim.der.relaycn.rwforlwjglc`。
 
