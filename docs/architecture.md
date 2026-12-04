@@ -21,13 +21,13 @@ Framework 的 `API` 定义 `GameClient`、`GameUi`、`UiHost` 和 `GameUiControl
 
 桌面入口调用 `Lwjgl3Application(DesktopGameApplication(), config)`。Android 入口继承 `AndroidApplication`，通过 `initialize` 安装 `AndroidGameApplication`。两个宿主均由 libGDX 驱动帧循环，使用引擎标志抑制原版自行启动第二条游戏线程。
 
-宿主先开始绘图帧、推进引擎，再结束游戏绘图并绘制 UI。桌面通过 `DesktopGameRenderer` 将原版绘图接口接到 Core；Android 通过 `AndroidGameRenderer` 和 `AndroidFrameCanvas` 对接原版绘图接口。`DefaultAndroidGameIntegration` 通过 ServiceLoader 注册，组装 Android renderer/client；入口要求恰好一个 integration。
+宿主先开始绘图帧、推进引擎，再结束游戏绘图并绘制 UI。桌面通过 `DesktopGameRenderer` 将原版绘图接口接到 Core；Android 通过 `AndroidGameRenderer` 和 `AndroidFrameCanvas` 对接原版绘图接口。`RwGdxActivity` 直接创建 `DefaultAndroidGameIntegration`，由它提供 Android 渲染器和客户端。
 
 输入优先交给 UI，未消费的游戏输入再送到引擎。窗口或 Surface 尺寸变化同步到渲染器、引擎与 UI；关闭时分别释放 UI、client 和绘图资源。
 
 ## 替换 UI
 
-默认工厂是 `DefaultGameUiFactory`，ID 为 `libgdx`。Scene2D 和 RmlUi 均提供单人、建房、加入、房间、地图、设置与暂停页。桌面和 Android 的 `GameClient` 将 UI 命令接到各自的原版引擎，覆盖房间配置、队伍与观战、踢人、开局、聊天及设置保存。入房使用异步连接，并处理取消、握手超时与过期回调。
+默认工厂是 `DefaultGameUiFactory`，ID 为 `libgdx`。Scene2D 和 RmlUi 均提供单人、建房、加入、房间、地图、设置与暂停页。桌面和 Android 的 `GameClient` 将 UI 命令接到各自的原版引擎，覆盖房间配置、队伍、踢人、开局、聊天及设置保存；当前 Android 客户端拒绝切换为观战者。入房使用异步连接，并处理取消、握手超时与过期回调。
 
 自定义界面实现 Framework 的 `GameUiFactory`，并在 classpath 上提供 ServiceLoader 描述文件：
 

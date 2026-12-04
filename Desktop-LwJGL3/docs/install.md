@@ -18,14 +18,16 @@
 
 ## 选哪个包
 
-请按[本地构建任务](build.md#选择目标)生成所需平台的包，产物文件名如下。
+请按[本地构建任务](build.md#选择目标)生成所需平台的包。本地构建文件与 GitHub Actions 下载文件的名称有所不同：
 
-| 游戏平台 | 下载文件 | 游戏使用的 Java |
-| --- | --- | --- |
-| Windows x64 | `game-lib-runtime_win-x64.jar` | 随包的 Temurin 17 |
-| Windows x64 | `game-lib_win-x64.jar` | 系统的 64 位 Java 17 或更高版本 |
-| Windows x86 | `game-lib-windows-x86.jar` | 系统的 32 位 Java 17 或更高版本 |
-| Linux x64 | `game-lib-linux-x64.jar` | 系统的 x86-64 Java 17 或更高版本 |
+| 游戏平台 | 本地构建文件 | Actions 下载文件 | 游戏使用的 Java |
+| --- | --- | --- | --- |
+| Windows x64 | `game-lib.jar` | `game-lib-runtime_win-x64.jar` | 随包的 Temurin 17 |
+| Windows x64 | `game-lib-system-java.jar` | `game-lib_win-x64.jar` | 系统的 64 位 Java 17 或更高版本 |
+| Windows x86 | `game-lib-windows-x86.jar` | 同本地名称 | 系统的 32 位 Java 17 或更高版本 |
+| Linux x64 | `game-lib-linux-x64.jar` | 同本地名称 | 系统的 x86-64 Java 17 或更高版本 |
+
+Actions 默认只上传 Windows x64 两个包；手动运行时勾选 `build_all` 才会同时上传 Windows x86 和 Linux x64 包。
 
 ## 安装
 

@@ -43,9 +43,9 @@ gradle :Desktop-LwJGL3:buildAll
 
 ## GitHub Actions
 
-工作流位于仓库根目录的 `.github/workflows/desktop-lwjgl3.yml`，任务名称为 **Desktop-LwJGL3**。旧远程已删除，后续构建在 libGDX 仓库运行；迁移后的工作流尚未在远程执行。
+工作流位于仓库根目录的 `.github/workflows/desktop-lwjgl3.yml`，任务名称为 **Desktop-LwJGL3**。构建结果以该仓库 Actions 中对应提交的实际运行记录为准。
 
-工作流在 Windows runner 上执行 `gradle :Desktop-LwJGL3:build`，编译启动器、适配层和补丁，运行测试并检查字节码和原生方法绑定。两个 JAR 分别上传为 **Artifacts**；缺少任一预期 JAR 会使构建失败。
+工作流默认在 Windows runner 上执行 `gradle :Desktop-LwJGL3:build`，编译启动器、适配层和补丁，运行测试并检查字节码和原生方法绑定。两个 JAR 分别上传为 **Artifacts**；缺少任一预期 JAR 会使构建失败。
 
 | Actions 下载文件 | 对应的本地构建文件 |
 | --- | --- |
