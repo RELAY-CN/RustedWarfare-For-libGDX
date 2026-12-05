@@ -364,8 +364,14 @@ JNIEXPORT jlong JNICALL JNI_NAME(create)(JNIEnv* e,jclass,jobject cb,jbyteArray 
         activeHandle=nextHandle++; active=std::move(session); result=activeHandle;
     }); return result;
 }
-JNIEXPORT void JNICALL JNI_NAME(loadDocument)(JNIEnv* e,jclass,jlong h,jstring rml) {
+JNIEXPORT void JNICALL JNI_NAME(loadDocument)(JNIEnv* e,jclass,jlong h,jstring rml,jboolean resetInput) {
     boundary(e,[&] { auto& s=require(h); auto text=utf8(e,rml); if(e->ExceptionCheck()) return;
+        if (resetInput) {
+            // 先移出旧文档再释放，避免切页时给旧按钮发送 click。
+            s.context->ProcessMouseLeave();
+            s.context->ProcessMouseButtonUp(0, 0);
+            s.pressed.fill(false);
+        }
         auto* document=s.context->LoadDocumentFromMemory(text);
         if(!document || s.failed) throw std::runtime_error("RmlUi document loading failed");
         if(s.document) s.document->Close();

@@ -7,19 +7,26 @@ import com.badlogic.gdx.InputAdapter
 import android.view.KeyEvent
 import com.corrodinggames.rts.zx.gameFramework.k
 import kim.der.relaycn.rwframework.ui.*
+import kim.der.relaycn.rwgdx.plugin.GdxPlugins
+import kim.der.relaycn.rwgdx.plugin.UiAssets
+import kim.der.relaycn.rwgdx.plugin.HostResources
 
 class AndroidGameApplication(
     private val activity: RwGdxActivity,
     private val rendererFactory: () -> AndroidEngineRenderer,
-    private val uiFactory: () -> GameUi,
+    private val uiId: String,
+    private val protocolId: String?,
     private val clientFactory: (k, RwGdxActivity, AndroidGameView, UiHost) -> AndroidGameClient
 ) : ApplicationAdapter(), UiHost {
     private lateinit var engine: k
     private lateinit var renderer: AndroidEngineRenderer
     private lateinit var ui: GameUiController
     private lateinit var client: AndroidGameClient
+    private lateinit var runtime: AndroidEngineRuntime
+    private lateinit var plugins: GdxPlugins
     private val gameView = AndroidGameView({ resize(width, height) }, { renderer.renderer.c() })
     private var suspended = false
+    private var disposed = false
     private val enginePointers = mutableSetOf<Int>()
     private val engineKeys = mutableSetOf<Int>()
     override val width get() = Gdx.graphics.width
@@ -27,16 +34,30 @@ class AndroidGameApplication(
     override val density get() = Gdx.graphics.density
 
     override fun create() {
-        renderer = rendererFactory()
-        // k.A() 的 aT 门禁阻止原版 ak 线程；唯一帧驱动来自 libGDX。
-        k.aT = true
-        k.be = renderer.renderer
-        engine = k.c(activity)
+        try { initializeHost() } catch (failure: Throwable) {
+            try { dispose() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+            throw failure
+        }
+    }
+
+    private fun initializeHost() {
+        runtime = AndroidEngineRuntime.acquire(activity, rendererFactory)
+        renderer = runtime.renderer
+        engine = runtime.engine
+        Gdx.app.log("RustedWarfare", "libGDX audio active: ${Gdx.audio.javaClass.name}")
         // 三参数重载负责绑定活动画布；两参数重载是停止宿主的入口。
         engine.a(activity, gameView, true)
         client = clientFactory(engine, activity, gameView, this)
-        ui = GameUiController(client, this)
-        ui.replace(uiFactory())
+        plugins = GdxPlugins(client, this, object : UiAssets {
+            override fun image(name: String): ByteArray {
+                require(name.matches(Regex("[a-z0-9_]+")))
+                val id = activity.resources.getIdentifier(name, "drawable", activity.packageName)
+                check(id != 0) { "Missing original image: $name" }
+                return activity.resources.openRawResource(id).use { it.readBytes() }
+            }
+        }, AndroidPluginLoader(activity).loader, protocolId, storage = AndroidPluginStorage(activity))
+        ui = GameUiController(plugins.client, this)
+        ui.replace(plugins.createUi(uiId))
         Gdx.input.setCatchKey(Input.Keys.BACK, true)
         Gdx.input.inputProcessor = object : InputAdapter() {
             override fun keyDown(keycode: Int): Boolean {
@@ -82,15 +103,18 @@ class AndroidGameApplication(
         if (::ui.isInitialized) ui.resize(width,height)
     }
     override fun render() {
-        if (suspended) return
+        if (suspended || disposed) return
         val delta = Gdx.graphics.deltaTime.coerceIn(0f,0.25f)
+        plugins.beforeFrame(delta)
         renderer.beginFrame()
         try {
             // 单机暂停停止模拟；联网菜单仍需推进协议和服务器同步。
-            if (client.snapshot().phase != GamePhase.PAUSED || engine.bU.C)
+            if (plugins.client.snapshot().phase != GamePhase.PAUSED || engine.bU.C)
                 engine.a(delta * 60f,(delta * 1000f).toInt())
         } finally { renderer.endFrame() }
         client.refresh()
+        plugins.afterFrame(delta)
+        if (plugins.client.snapshot().phase != GamePhase.PLAYING) releaseInput()
         ui.render(delta)
     }
     private fun releaseInput() {
@@ -102,11 +126,11 @@ class AndroidGameApplication(
         if (::ui.isInitialized) ui.pause()
     }
     override fun resume() {
-        if (!::engine.isInitialized) return
+        if (!::engine.isInitialized || disposed || !suspended) return
         renderer.resume(); gameView.onParentResume(); ui.resume(); suspended = false
     }
     fun replaceUi(next: GameUi) = post(Runnable { releaseInput(); ui.replace(next) })
-    override fun post(action: Runnable) = Gdx.app.postRunnable(action)
+    override fun post(action: Runnable) = activity.postRunnable(action)
     override fun requestTextInput(title: String, initialText: String, completed: (String?) -> Unit) {
         Gdx.input.getTextInput(object : Input.TextInputListener {
             override fun input(text: String) = post(Runnable { completed(text) })
@@ -115,12 +139,20 @@ class AndroidGameApplication(
     }
     override fun requestExit() { activity.runOnUiThread { activity.finish() } }
     override fun dispose() {
-        Gdx.input.inputProcessor = null
-        releaseInput()
-        gameView.onParentStop()
-        try { if (::ui.isInitialized) ui.close() } finally {
-            try { if (::client.isInitialized) client.close() }
-            finally { if (::renderer.isInitialized) renderer.close() }
-        }
+        if (disposed) return
+        disposed = true
+        HostResources.close(
+            { Gdx.input.inputProcessor = null },
+            { releaseInput(); gameView.onParentStop() },
+            { if (::ui.isInitialized) ui.close() },
+            { if (::plugins.isInitialized) plugins.close() },
+            { if (::client.isInitialized) client.close() },
+            { if (::engine.isInitialized) {
+                engine.am = null
+                engine.an = null
+                engine.ao = null
+            } },
+            { if (::runtime.isInitialized) runtime.detach() }
+        )
     }
 }

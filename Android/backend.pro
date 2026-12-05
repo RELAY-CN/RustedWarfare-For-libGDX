@@ -5,6 +5,15 @@
 -keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
 -keep class com.badlogic.gdx.backends.android.AndroidInput { *; }
 -keep interface kim.der.relaycn.rwframework.ui.GameUiFactory { *; }
+# 外部 DEX 插件与宿主共享公开契约，名称及方法签名不能混淆。
+-keep class kim.der.relaycn.rwframework.plugin.** { *; }
+-keep class kim.der.relaycn.rwframework.protocol.** { *; }
+-keep class kim.der.relaycn.rwframework.ui.** { *; }
+-keep class * implements kim.der.relaycn.rwframework.plugin.GamePlugin { *; }
+-keep class kim.der.relaycn.rwgdx.plugin.UiAssets { *; }
+-keep class kim.der.relaycn.rwgdx.ui.** { *; }
+# 插件使用平台无关的 libGDX API；宿主后端按实际引用保留，避免引入可选 Fragment 宿主。
+-keep class !com.badlogic.gdx.backends.**,com.badlogic.gdx.** { public protected *; }
 -keepclassmembers class com.badlogic.gdx.backends.android.AndroidApplication { *; }
 # Scene2D 的 ReflectionPool 用 Class 对象查找无参构造，允许 R8 改名。
 -keep,allowobfuscation class com.badlogic.gdx.graphics.g2d.GlyphLayout$GlyphRun { public <init>(); }

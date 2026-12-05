@@ -3,6 +3,7 @@ package kim.der.relaycn.rwgdx.host
 import android.content.ServerContext
 import android.graphics.Point
 import android.os.Looper
+import com.badlogic.gdx.Application
 import com.badlogic.gdx.ApplicationAdapter
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
@@ -15,11 +16,14 @@ import kim.der.relaycn.rwgdx.audio.DesktopSoundFactory
 import kim.der.relaycn.rwgdx.audio.DesktopMusicFactory
 import kim.der.relaycn.rwgdx.graphics.DesktopGameRenderer
 import kim.der.relaycn.rwgdx.graphics.GameFonts
-import kim.der.relaycn.rwgdx.ui.DefaultGameUiFactory
-import java.util.ServiceLoader
+import kim.der.relaycn.rwgdx.plugin.GdxPlugins
+import kim.der.relaycn.rwgdx.plugin.UiAssets
+import kim.der.relaycn.rwgdx.plugin.HostResources
+import java.io.File
 import java.util.concurrent.CompletableFuture
 
 class DesktopGameApplication : ApplicationAdapter(), UiHost {
+    private lateinit var application: Application
     private lateinit var engine: l
     private lateinit var view: DesktopGameView
     private lateinit var client: DesktopGameClient
@@ -27,6 +31,9 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
     private lateinit var renderer: DesktopGameRenderer
     private lateinit var sounds: DesktopSoundFactory
     private lateinit var music: DesktopMusicFactory
+    private lateinit var pluginLoader: DesktopPluginLoader
+    private lateinit var plugins: GdxPlugins
+    @Volatile private var disposed = false
     private val gameKeys = mutableSetOf<Int>()
     private val gameButtons = mutableSetOf<Int>()
     private var pointerX = 0f
@@ -34,16 +41,27 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
     override val width get() = Gdx.graphics.width
     override val height get() = Gdx.graphics.height
     override val density get() = Gdx.graphics.density
-    override fun post(action: Runnable) = Gdx.app.postRunnable(action)
-    override fun requestExit() = Gdx.app.exit()
+    override fun post(action: Runnable) {
+        // Gdx.app 可指向后续宿主，旧连接与输入回调必须留在发起它们的应用。
+        if (!disposed) application.postRunnable { if (!disposed) action.run() }
+    }
+    override fun requestExit() = application.exit()
     override fun requestTextInput(title: String, initialText: String, completed: (String?) -> Unit) {
-        Gdx.input.getTextInput(object : Input.TextInputListener {
+        application.input.getTextInput(object : Input.TextInputListener {
             override fun input(text: String) = post(Runnable { completed(text) })
             override fun canceled() = post(Runnable { completed(null) })
         }, title, initialText, "")
     }
 
     override fun create() {
+        application = Gdx.app
+        try { initializeHost() } catch (failure: Throwable) {
+            try { dispose() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+            throw failure
+        }
+    }
+
+    private fun initializeHost() {
         // 与 Main.g 的 Looper 等价，但不启动原窗口或脚本 UI。
         val ready = CompletableFuture<Unit>()
         Thread({
@@ -77,12 +95,15 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
         view = DesktopGameView(menu)
         engine.a(null, view, true)
         client = DesktopGameClient(engine, view, this)
-        ui = GameUiController(client, this)
-        val id = System.getProperty("rw.ui", "libgdx")
-        val factory = if (id == "libgdx") DefaultGameUiFactory() else
-            ServiceLoader.load(GameUiFactory::class.java).firstOrNull { it.id == id }
-                ?: error("找不到 GameUiFactory: $id")
-        ui.replace(factory.create())
+        pluginLoader = DesktopPluginLoader(File(System.getProperty("rw.plugins", "plugins")))
+        plugins = GdxPlugins(client, this, object : UiAssets {
+            override fun image(name: String): ByteArray {
+                require(name.matches(Regex("[a-z0-9_]+")))
+                return Gdx.files.internal("res/drawable/$name.png").readBytes()
+            }
+        }, pluginLoader.loader, System.getProperty("rw.protocol"))
+        ui = GameUiController(plugins.client, this)
+        ui.replace(plugins.createUi(System.getProperty("rw.ui", "classic")))
         Gdx.input.inputProcessor = object : InputAdapter() {
             override fun keyDown(keycode: Int) = input(UiInput.KeyDown(keycode)) {
                 if (gameKeys.add(keycode)) engine.b(keycode, true)
@@ -121,25 +142,30 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
     }
     private fun releaseGameInput() {
         // 菜单和失焦会接管后续事件；送给引擎的按下必须始终配对释放。
-        gameKeys.forEach { engine.b(it, false) }; gameKeys.clear()
-        gameButtons.forEach { view.pointer.a(pointerX, pointerY, false, it + 1) }; gameButtons.clear()
+        if (::engine.isInitialized) gameKeys.forEach { engine.b(it, false) }
+        gameKeys.clear()
+        if (::view.isInitialized) gameButtons.forEach { view.pointer.a(pointerX, pointerY, false, it + 1) }
+        gameButtons.clear()
     }
     private fun emit(event: GameEvent) {
         if (::client.isInitialized) post(Runnable { client.emit(event) })
         else Gdx.app.log("RustedWarfare", event.toString())
     }
     override fun render() {
+        if (disposed) return
         val millis = (Gdx.graphics.deltaTime * 1000).toInt().coerceAtLeast(1)
         val ticks = millis * 0.060000002f
+        plugins.beforeFrame(Gdx.graphics.deltaTime)
         renderer.beginFrame()
         try {
             // aY 禁止原引擎自建游戏线程，每一帧只推进一次。
-            // 菜单使用完整 UI；不绘制被遮住的原版菜单背景地图。
-            if (engine.bG && !engine.bH) engine.a(ticks, millis)
+            // 经典 UI 请求原版背景地图，其余 UI 不推进被完全遮住的背景。
+            if (engine.bG && (!engine.bH || ui.showsGameBackground)) engine.a(ticks, millis)
             else { engine.bX.b(ticks); engine.bN.a(ticks) }
         } finally { renderer.endFrame() }
         client.refresh()
-        if (client.snapshot().phase != GamePhase.PLAYING) releaseGameInput()
+        plugins.afterFrame(Gdx.graphics.deltaTime)
+        if (plugins.client.snapshot().phase != GamePhase.PLAYING) releaseGameInput()
         ui.render(Gdx.graphics.deltaTime)
     }
     override fun resize(width: Int, height: Int) {
@@ -150,11 +176,18 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
     override fun pause() { releaseGameInput(); if (::ui.isInitialized) ui.pause() }
     override fun resume() { if (::ui.isInitialized) ui.resume() }
     override fun dispose() {
-        releaseGameInput()
-        if (::ui.isInitialized) ui.close()
-        if (::client.isInitialized) client.close()
-        if (::music.isInitialized) music.close()
-        if (::sounds.isInitialized) sounds.close()
-        if (::renderer.isInitialized) renderer.close()
+        if (disposed) return
+        disposed = true
+        HostResources.close(
+            { if (::application.isInitialized) application.input.inputProcessor = null },
+            { releaseGameInput() },
+            { if (::ui.isInitialized) ui.close() },
+            { if (::plugins.isInitialized) plugins.close() },
+            { if (::pluginLoader.isInitialized) pluginLoader.close() },
+            { if (::client.isInitialized) client.close() },
+            { if (::music.isInitialized) music.close() },
+            { if (::sounds.isInitialized) sounds.close() },
+            { if (::renderer.isInitialized) renderer.close() }
+        )
     }
 }

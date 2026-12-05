@@ -12,6 +12,21 @@ set(RMLUI_LOTTIE_PLUGIN OFF CACHE BOOL "" FORCE)
 set(RMLUI_SVG_PLUGIN OFF CACHE BOOL "" FORCE)
 set(RMLUI_FONT_ENGINE freetype CACHE STRING "" FORCE)
 
+if(ANDROID OR WIN32)
+    # JNI 库自带同架构的字体引擎，安装时无需另配 FreeType 动态库。
+    set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
+    set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(freetype
+        URL https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-14-3
+        URL_HASH SHA256=dc49de6b01a266eef4876a4dd34d9842c475d3e28ff2eff63bd2fb760ab56261
+        OVERRIDE_FIND_PACKAGE)
+    FetchContent_MakeAvailable(freetype)
+    add_library(Freetype::Freetype ALIAS freetype)
+endif()
+
 if(RMLUI_SOURCE_DIR)
     add_subdirectory("${RMLUI_SOURCE_DIR}" rmlui)
 else()

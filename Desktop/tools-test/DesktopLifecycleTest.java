@@ -1,0 +1,304 @@
+import com.badlogic.gdx.Application;
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodHandles;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.IdentityHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import kim.der.relaycn.rwframework.ui.CommandResult;
+import kim.der.relaycn.rwframework.ui.UiHost;
+import kim.der.relaycn.rwgdx.host.DesktopGameApplication;
+import kim.der.relaycn.rwgdx.host.DesktopGameClient;
+import kotlin.Unit;
+import kotlin.jvm.functions.Function1;
+import sun.misc.Unsafe;
+
+/** 不启动原版引擎，直接验证宿主投递与客户端生产关闭入口的可观察结果。 */
+public final class DesktopLifecycleTest {
+    public static void main(String[] args) throws Exception {
+        callbackStaysWithOriginalApplication();
+        cancellationClosesSocketWhenCallbackFails();
+        cleanupContinuesAfterInputAndClientFailures();
+        rejectionStaysWithOriginalConnection();
+        queuedPromptStaysWithOriginalConnection();
+        promptReplyStaysWithOriginalConnection("old password");
+        promptReplyStaysWithOriginalConnection(null);
+        System.out.println("PASS: 7 desktop lifecycle checks");
+    }
+
+    private static void callbackStaysWithOriginalApplication() throws Exception {
+        List<Runnable> original = new ArrayList<>();
+        List<Runnable> replacement = new ArrayList<>();
+        DesktopGameApplication host = new DesktopGameApplication();
+        set(host, "application", application(original, false));
+        Application previous = Gdx.app;
+        try {
+            Gdx.app = application(replacement, false);
+            AtomicInteger calls = new AtomicInteger();
+            host.post(calls::incrementAndGet);
+            check(original.size() == 1 && replacement.isEmpty(), "投递逃逸到其他宿主");
+            original.remove(0).run();
+            check(calls.get() == 1, "有效回调未执行");
+            host.post(calls::incrementAndGet);
+            set(host, "disposed", true);
+            original.remove(0).run();
+            host.post(calls::incrementAndGet);
+            check(calls.get() == 1 && original.isEmpty(), "销毁后仍执行或排队回调");
+        } finally {
+            Gdx.app = previous;
+        }
+    }
+
+    private static void cancellationClosesSocketWhenCallbackFails() throws Exception {
+        DesktopGameClient client = bareClient();
+        Socket socket = new Socket();
+        set(client, "pendingSocket", socket);
+        set(client, "joinGeneration", 7L);
+        AtomicInteger calls = new AtomicInteger();
+        set(client, "joinCompletion", (Function1<CommandResult, Unit>) result -> {
+            calls.incrementAndGet();
+            throw new IllegalStateException("completion failed");
+        });
+        var finish = DesktopGameClient.class.getDeclaredMethod("finishJoin", CommandResult.class);
+        finish.setAccessible(true);
+        try {
+            finish.invoke(client, new CommandResult.Rejected("cancelled"));
+            throw new AssertionError("回调失败未保留");
+        } catch (InvocationTargetException expected) {
+            check(expected.getCause() instanceof IllegalStateException, "错误类型丢失");
+        }
+        check(socket.isClosed(), "GL 队列未推进时 socket 未关闭");
+        check(get(client, "pendingSocket") == null, "已关闭 socket 仍被持有");
+        check((Long) get(client, "joinGeneration") == 8L, "旧代连接未失效");
+        check(get(client, "joinCompletion") == null && calls.get() == 1, "完成回调未清除");
+    }
+
+    private static void cleanupContinuesAfterInputAndClientFailures() throws Exception {
+        DesktopGameApplication host = new DesktopGameApplication();
+        DesktopGameClient client = bareClient();
+        Socket socket = new Socket();
+        set(client, "pendingSocket", socket);
+        CopyOnWriteArrayList<Object> listeners = new CopyOnWriteArrayList<>();
+        listeners.add(new Object());
+        set(client, "listeners", listeners);
+        set(host, "application", application(new ArrayList<>(), true));
+        set(host, "client", client);
+        try {
+            host.dispose();
+            throw new AssertionError("输入资源释放失败未报告");
+        } catch (IllegalStateException expected) {
+            check("input cleanup failed".equals(expected.getMessage()), "首个清理错误丢失");
+            check(expected.getSuppressed().length > 0, "客户端清理错误未聚合");
+        }
+        check((Boolean) get(client, "closed"), "输入清理异常中断客户端关闭");
+        check(socket.isClosed() && listeners.isEmpty(), "客户端异常中断剩余清理");
+        host.dispose();
+        client.close();
+    }
+
+    private static DesktopGameClient bareClient() throws Exception {
+        // 构造完整引擎需要 GL 和素材；仅注入关闭入口所需状态，不替换生产方法。
+        Field field = Unsafe.class.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        DesktopGameClient client = (DesktopGameClient) ((Unsafe) field.get(null))
+            .allocateInstance(DesktopGameClient.class);
+        set(client, "connectionLock", new Object());
+        set(client, "listeners", new CopyOnWriteArrayList<>());
+        return client;
+    }
+
+    private static void rejectionStaysWithOriginalConnection() throws Exception {
+        CallbackFixture fixture = new CallbackFixture();
+        Object original = fixture.startSession();
+        fixture.reject(original, "queued rejection");
+        fixture.finishSession();
+        Object replacement = fixture.startSession();
+        fixture.drain();
+        fixture.reject(original, "late rejection");
+        fixture.drain();
+        check(fixture.completions.get() == 1, "旧拒绝结束了新连接");
+        check(get(fixture.client, "activeSocket") == get(replacement, "d"), "旧拒绝清除了新连接身份");
+        fixture.reject(replacement, "current rejection");
+        fixture.drain();
+        check(fixture.completions.get() == 2 && get(fixture.client, "joinCompletion") == null,
+            "当前连接拒绝未交付");
+    }
+
+    private static void queuedPromptStaysWithOriginalConnection() throws Exception {
+        CallbackFixture fixture = new CallbackFixture();
+        fixture.startSession();
+        fixture.prompt(new RecordingPrompt());
+        fixture.finishSession();
+        fixture.startSession();
+        fixture.drain();
+        check(fixture.answers.isEmpty(), "旧会话排队的密码框仍显示");
+    }
+
+    private static void promptReplyStaysWithOriginalConnection(String answer) throws Exception {
+        CallbackFixture fixture = new CallbackFixture();
+        fixture.startSession();
+        RecordingPrompt original = new RecordingPrompt();
+        fixture.prompt(original);
+        fixture.drain();
+        check(fixture.answers.size() == 1, "有效密码框未显示");
+        // 答复已经排队后再换会话，执行时仍须校验，不能只在输入监听器中检查。
+        fixture.answers.remove(0).invoke(answer);
+        fixture.finishSession();
+        fixture.startSession();
+        fixture.drain();
+        check(original.calls == 0, "旧密码答复或取消作用到了新会话");
+
+        RecordingPrompt current = new RecordingPrompt();
+        fixture.prompt(current);
+        fixture.drain();
+        fixture.answers.remove(0).invoke(answer);
+        fixture.drain();
+        check(current.calls == 1 && java.util.Objects.equals(answer, current.answer),
+            "当前会话密码答复或取消未交付");
+    }
+
+    private static final IdentityHashMap<Object, RecordingPrompt> prompts = new IdentityHashMap<>();
+    private static final class RecordingPrompt {
+        final Object delegate;
+        int calls;
+        String answer;
+        RecordingPrompt() throws Exception {
+            delegate = promptClass().getConstructor().newInstance();
+            prompts.put(delegate, this);
+        }
+    }
+
+    public static void recordPrompt(Object prompt, String answer) {
+        RecordingPrompt recording = prompts.get(prompt);
+        recording.calls++;
+        recording.answer = answer;
+    }
+
+    private static Class<?> recordingPromptClass;
+    private static Class<?> promptClass() throws Exception {
+        if (recordingPromptClass != null) return recordingPromptClass;
+        // 原版同时有 j 类与 j 包，javac 无法引用 ae；仅动态生成记录答复的测试替身。
+        ClassDesc parent = ClassDesc.of("com.corrodinggames.rts.gameFramework.j.ae");
+        ClassDesc self = ClassDesc.of("DesktopLifecycleTest");
+        ClassDesc voidType = ClassDesc.ofDescriptor("V");
+        ClassDesc stringType = ClassDesc.of("java.lang.String");
+        MethodTypeDesc empty = MethodTypeDesc.of(voidType);
+        MethodTypeDesc record = MethodTypeDesc.of(voidType, ClassDesc.of("java.lang.Object"), stringType);
+        byte[] bytes = ClassFile.of().build(ClassDesc.of("DesktopRecordingPrompt"), builder -> builder
+            .withFlags(ClassFile.ACC_PUBLIC).withSuperclass(parent)
+            .withMethodBody("<init>", empty, ClassFile.ACC_PUBLIC, code ->
+                code.aload(0).invokespecial(parent, "<init>", empty).return_())
+            .withMethodBody("a", MethodTypeDesc.of(voidType, stringType), ClassFile.ACC_PUBLIC, code ->
+                code.aload(0).aload(1).invokestatic(self, "recordPrompt", record).return_())
+            .withMethodBody("a", empty, ClassFile.ACC_PUBLIC, code ->
+                code.aload(0).aconst_null().invokestatic(self, "recordPrompt", record).return_()));
+        return recordingPromptClass = MethodHandles.lookup().defineClass(bytes);
+    }
+
+    private static final class CallbackFixture {
+        final DesktopGameClient client = bareClient();
+        final List<Runnable> queue = new ArrayList<>();
+        final List<Function1<String, Unit>> answers = new ArrayList<>();
+        final AtomicInteger completions = new AtomicInteger();
+        final Object callback;
+        final Class<?> connectionType = Class.forName("com.corrodinggames.rts.gameFramework.j.c");
+        final Class<?> callbackType = Class.forName("com.corrodinggames.rts.gameFramework.j.ac");
+        final Class<?> promptType = Class.forName("com.corrodinggames.rts.gameFramework.j.ae");
+
+        @SuppressWarnings("unchecked")
+        CallbackFixture() throws Exception {
+            Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
+            unsafeField.setAccessible(true);
+            Unsafe unsafe = (Unsafe) unsafeField.get(null);
+            var engine = (com.corrodinggames.rts.game.i) unsafe.allocateInstance(com.corrodinggames.rts.game.i.class);
+            engine.getClass().getField("bX").set(engine,
+                unsafe.allocateInstance(Class.forName("com.corrodinggames.rts.gameFramework.j.ad")));
+            set(client, "engine", engine);
+            set(client, "settingsIds", List.of());
+            set(client, "maps", List.of());
+            set(client, "host", Proxy.newProxyInstance(UiHost.class.getClassLoader(), new Class<?>[] {UiHost.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("post")) queue.add((Runnable) args[0]);
+                    if (method.getName().equals("requestTextInput")) answers.add((Function1<String, Unit>) args[2]);
+                    return null;
+                }));
+            // 调用真实引擎适配回调；仅绕过需要 GL 和素材的宿主构造。
+            var constructor = Class.forName(DesktopGameClient.class.getName() + "$1")
+                .getDeclaredConstructor(DesktopGameClient.class);
+            constructor.setAccessible(true);
+            callback = constructor.newInstance(client);
+        }
+
+        void reject(Object connection, String message) throws Exception {
+            callbackType.getMethod("b", connectionType, String.class).invoke(callback, connection, message);
+        }
+
+        void prompt(RecordingPrompt prompt) throws Exception {
+            callbackType.getMethod("a", promptType).invoke(callback, prompt.delegate);
+        }
+
+        Object startSession() throws Exception {
+            Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
+            unsafeField.setAccessible(true);
+            Object connection = ((Unsafe) unsafeField.get(null)).allocateInstance(connectionType);
+            Socket socket = new Socket();
+            set(connection, "d", socket);
+            set(client, "activeSocket", socket);
+            set(client, "joinGeneration", (Long) get(client, "joinGeneration") + 1);
+            set(client, "joinDeadline", Long.MAX_VALUE);
+            set(client, "joinCompletion", (Function1<CommandResult, Unit>) result -> {
+                completions.incrementAndGet(); return Unit.INSTANCE;
+            });
+            return connection;
+        }
+
+        void finishSession() throws Exception {
+            var finish = DesktopGameClient.class.getDeclaredMethod("finishJoin", CommandResult.class);
+            finish.setAccessible(true);
+            finish.invoke(client, new CommandResult.Rejected("cancelled"));
+        }
+
+        void drain() { while (!queue.isEmpty()) queue.remove(0).run(); }
+    }
+
+    private static Application application(List<Runnable> queue, boolean failCleanup) {
+        Input input = (Input) Proxy.newProxyInstance(Input.class.getClassLoader(), new Class<?>[] {Input.class},
+            (proxy, method, args) -> {
+                if (failCleanup && method.getName().equals("setInputProcessor")) {
+                    throw new IllegalStateException("input cleanup failed");
+                }
+                return null;
+            });
+        return (Application) Proxy.newProxyInstance(Application.class.getClassLoader(),
+            new Class<?>[] {Application.class}, (proxy, method, args) -> {
+                if (method.getName().equals("postRunnable")) queue.add((Runnable) args[0]);
+                if (method.getName().equals("getInput")) return input;
+                return null;
+            });
+    }
+
+    private static void set(Object target, String name, Object value) throws Exception {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(target, value);
+    }
+
+    private static Object get(Object target, String name) throws Exception {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(target);
+    }
+
+    private static void check(boolean value, String message) {
+        if (!value) throw new AssertionError(message);
+    }
+}

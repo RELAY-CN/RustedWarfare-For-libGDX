@@ -22,7 +22,8 @@ import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.graphics.GameFonts
 
 /** 仅消费 DTO 和命令；不持有引擎、平台 Activity 或业务订阅。 */
-class DefaultGameUi : GameUi {
+class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : GameUi {
+    override val showsGameBackground get() = theme.showsGameBackground
     private enum class Page { HOME, SINGLE, HOST, JOIN, ROOM, MAPS, SETTINGS, PAUSE, CONNECTING, CLOSED }
 
     private lateinit var client: GameClient
@@ -58,6 +59,10 @@ class DefaultGameUi : GameUi {
     private val buttons = mutableListOf<TextButton>()
     private val pressedPointers = mutableSetOf<Pair<Int, Int>>()
     private var focused = -1
+    private var renderedPage: Page? = null
+    private val lobby get() = state.room?.takeIf { state.phase == GamePhase.ROOM }
+    private val canStartRoom get() = lobby?.let { it.canStart && (!it.localIsHost || roomOptions == it.options) } == true
+    private val canReturnToRoom get() = state.phase == GamePhase.PAUSED && state.room?.localIsHost == true
 
     override fun attach(client: GameClient, host: UiHost) {
         check(stage == null && !closed) { "UI cannot be attached twice" }
@@ -70,7 +75,7 @@ class DefaultGameUi : GameUi {
         root = Table().apply {
             setFillParent(true)
             pad(16f)
-            background = this@DefaultGameUi.skin!!.newDrawable("pixel", Color.valueOf("101923"))
+            background = theme.background(this@DefaultGameUi.skin!!)
         }
         stage!!.addActor(root)
         page = phasePage(state.phase)
@@ -86,7 +91,7 @@ class DefaultGameUi : GameUi {
             val source = FreeTypeFontGenerator(file)
             generator = source
             source.generateFont(FreeTypeFontGenerator.FreeTypeFontParameter().apply {
-                size = 18
+                size = theme.fontSize
                 incremental = true
                 characters = FreeTypeFontGenerator.DEFAULT_CHARS
             })
@@ -112,6 +117,7 @@ class DefaultGameUi : GameUi {
             disabled = result.newDrawable("pixel", Color.valueOf("26313C"))
         })
         result.add("default", ScrollPane.ScrollPaneStyle())
+        theme.configure(result)
         return result
     }
 
@@ -126,8 +132,8 @@ class DefaultGameUi : GameUi {
             status = ""
             error = false
         }
-        if (snapshot.room?.options != previous.room?.options) {
-            snapshot.room?.let { roomOptions = it.options }
+        if (snapshot.room?.options != previous.room?.options || snapshot.room?.localIsHost != previous.room?.localIsHost) {
+            roomOptions = snapshot.room?.options ?: RoomOptions()
         }
         dirty = true
     }
@@ -178,9 +184,15 @@ class DefaultGameUi : GameUi {
         // 网络快照与聊天可在按下和松开之间到达，原 Actor 需要先收到配对事件。
         if (pressedPointers.isNotEmpty()) return
         dirty = false
+        // 同页快照或选项更新保留浏览位置；换页才回到顶部。
+        val samePage = renderedPage == page
+        val scrollY = if (samePage && ::scroller.isInitialized) scroller.scrollY else 0f
+        val focusKey = if (samePage) buttons.getOrNull(focused)?.name else null
+        renderedPage = page
         root.clearChildren()
         buttons.clear()
         focused = -1
+        stage?.keyboardFocus = null
         val title = when (page) {
             Page.HOME -> "Rusted Warfare"
             Page.SINGLE -> "Single player"
@@ -193,7 +205,9 @@ class DefaultGameUi : GameUi {
             Page.CONNECTING -> "Connecting"
             Page.CLOSED -> "Disconnected"
         }
-        root.add(Label(title, skin)).padBottom(12f).row()
+        val home = page == Page.HOME
+        root.add(theme.heading(title, home, skin!!)).height(theme.headingHeight(home))
+            .growX().maxWidth(theme.contentWidth(home)).padBottom(12f).row()
         if (status.isNotBlank() || pending) {
             val notice = Label(if (status.isNotBlank()) status else "Please wait...", skin)
             notice.setWrap(true)
@@ -205,7 +219,7 @@ class DefaultGameUi : GameUi {
             setScrollingDisabled(true, false)
             setFadeScrollBars(false)
         }
-        root.add(scroller).grow().maxWidth(760f)
+        root.add(scroller).grow().maxWidth(theme.contentWidth(home))
         when (page) {
             Page.HOME -> {
                 button("Single player") { open(Page.SINGLE) }
@@ -230,9 +244,14 @@ class DefaultGameUi : GameUi {
             }
             Page.ROOM -> roomForm()
             Page.MAPS -> {
+                // Client 通过当前阶段的快照提供候选地图。
                 if (state.maps.isEmpty()) label("No maps available")
                 state.maps.forEach { map -> button(map.title) {
-                    if (mapReturn == Page.ROOM) roomOptions = roomOptions.copy(mapId = map.id) else singleMap = map.id
+                    if (state.maps.none { it.id == map.id }) return@button
+                    if (mapReturn == Page.ROOM) {
+                        if (lobby?.localIsHost != true) return@button
+                        roomOptions = roomOptions.copy(mapId = map.id)
+                    } else singleMap = map.id
                     open(mapReturn)
                 } }
                 button("Back") { open(mapReturn) }
@@ -241,12 +260,22 @@ class DefaultGameUi : GameUi {
             Page.PAUSE -> {
                 commandButton("Continue", GameCommand.ResumeGame)
                 button("Settings") { settingsReturn = page; open(Page.SETTINGS) }
-                if (state.room != null) commandButton("Return to room", GameCommand.ReturnToRoom)
+                if (canReturnToRoom) button("Return to room", !pending) {
+                    if (canReturnToRoom) submit(GameCommand.ReturnToRoom)
+                }
                 commandButton("Leave game", GameCommand.LeaveGame())
             }
             Page.CLOSED -> button("Exit") { host.requestExit() }
         }
         stage?.scrollFocus = scroller
+        root.validate()
+        scroller.scrollY = scrollY
+        scroller.updateVisualScroll()
+        focused = buttons.indexOfFirst { it.name == focusKey && focusKey != null && !it.isDisabled }
+        buttons.getOrNull(focused)?.let { button ->
+            button.color = Color.valueOf("99E9FF")
+            stage?.keyboardFocus = button
+        }
     }
 
     private fun connectionForm() {
@@ -270,23 +299,35 @@ class DefaultGameUi : GameUi {
 
     private fun roomForm() {
         val room = state.room ?: run { label("Waiting for room details..."); return }
-        label(if (room.localIsHost) "You are the host" else "Waiting for the host to start")
+        label(when {
+            room.localIsHost -> "You are the host"
+            room.canStart -> "You have room control"
+            else -> "Waiting for the host to start"
+        })
         room.players.forEach { player ->
             label("${player.name}${if (player.local) " (you)" else ""} - ${if (player.spectator) "Spectator" else "Team ${player.team}"}")
-            if (room.localIsHost || player.local) {
-                button("Change team: ${player.name}", !pending) {
-                    prompt("Team number", player.team.toString()) { raw ->
-                        val team = raw.toIntOrNull()
-                        if (team == null || team < -1) showStatus("Enter a valid team number", true)
-                        else submit(GameCommand.SetPlayerTeam(player.id, team, false))
+            if (canChangeTeam(player)) {
+                val teamAction = when {
+                    player.spectator && player.local -> "Rejoin a team"
+                    player.spectator -> "Return to play: ${player.name}"
+                    player.local -> "Change my team"
+                    else -> "Change team: ${player.name}"
+                }
+                button(teamAction, !pending) { promptForTeam(player) }
+                if (!player.spectator) {
+                    button(if (player.local) "Spectate" else "Move to spectators: ${player.name}", !pending) {
+                        if (canChangeTeam(player)) submit(GameCommand.SetPlayerTeam(player.id, player.team, spectator = true))
                     }
                 }
-                commandButton(if (player.spectator) "Play: ${player.name}" else "Spectate: ${player.name}", GameCommand.SetPlayerTeam(player.id, player.team, !player.spectator))
             }
-            if (room.localIsHost && !player.local) commandButton("Kick: ${player.name}", GameCommand.KickPlayer(player.id))
+            if (canKick(player)) button("Kick: ${player.name}", !pending) {
+                if (canKick(player)) submit(GameCommand.KickPlayer(player.id))
+            }
         }
         if (room.localIsHost) {
-            button("Map: ${state.maps.firstOrNull { it.id == roomOptions.mapId }?.title ?: roomOptions.mapId}") { mapReturn = page; open(Page.MAPS) }
+            button("Map: ${state.maps.firstOrNull { it.id == roomOptions.mapId }?.title ?: roomOptions.mapId}") {
+                if (lobby?.localIsHost == true) { mapReturn = Page.ROOM; open(Page.MAPS) }
+            }
             integerEdit("Starting credits", roomOptions.startingCredits, 0) { roomOptions = roomOptions.copy(startingCredits = it) }
             edit("Income multiplier", roomOptions.incomeMultiplier.toString()) { raw ->
                 val income = raw.toFloatOrNull()
@@ -298,9 +339,11 @@ class DefaultGameUi : GameUi {
             button("AI difficulty: ${roomOptions.aiDifficulty}") { roomOptions = roomOptions.copy(aiDifficulty = if (roomOptions.aiDifficulty >= 3) -2 else roomOptions.aiDifficulty + 1); dirty = true }
             toggle("No nukes", roomOptions.noNukes) { roomOptions = roomOptions.copy(noNukes = it) }
             toggle("Shared control", roomOptions.sharedControl) { roomOptions = roomOptions.copy(sharedControl = it) }
-            commandButton("Apply room settings", GameCommand.ConfigureRoom(roomOptions))
-            commandButton("Start game", GameCommand.StartGame, room.canStart && roomOptions == room.options)
+            button("Apply room settings", !pending) { applyRoomOptions() }
         } else label("Map: ${state.maps.firstOrNull { it.id == room.options.mapId }?.title ?: room.options.mapId}")
+        if (room.canStart) button("Start game", canStartRoom && !pending) {
+            if (canStartRoom) submit(GameCommand.StartGame)
+        }
         label("Chat")
         messages.forEach { label(it) }
         edit("Message", chatDraft) { chatDraft = it }
@@ -311,13 +354,41 @@ class DefaultGameUi : GameUi {
         commandButton("Leave room", GameCommand.LeaveGame())
     }
 
+    // 代理房主的控制权通过开局权限体现。成员可以向服务器申请调整自己。
+    private fun canChangeTeam(player: PlayerSnapshot) =
+        lobby?.let { player in it.players && (player.local || it.localIsHost || it.canStart) } == true
+
+    private fun canKick(player: PlayerSnapshot) =
+        !player.local && lobby?.let { it.localIsHost && player in it.players } == true
+
+    private fun promptForTeam(player: PlayerSnapshot) {
+        if (!canChangeTeam(player)) return
+        prompt("Team number (0 or higher)", player.team.coerceAtLeast(0).toString()) { raw ->
+            if (!canChangeTeam(player)) return@prompt
+            val team = raw.trim().toIntOrNull()
+            if (team == null || team < 0) showStatus("Enter a team number of 0 or higher", true)
+            else submit(GameCommand.SetPlayerTeam(player.id, team))
+        }
+    }
+
+    private fun applyRoomOptions() {
+        if (lobby?.localIsHost != true) return
+        val submitted = roomOptions
+        submit(GameCommand.ConfigureRoom(submitted)) {
+            // 重选同一张图时服务端配置可能保持相等，仍需以已确认的快照同步草稿。
+            if (roomOptions == submitted) {
+                client.snapshot().room?.takeIf { it.localIsHost }?.let { roomOptions = it.options }
+            }
+        }
+    }
+
     private fun settingsForm() {
         if (state.settings.isEmpty()) label("No settings available")
         state.settings.forEach { setting ->
             val value = settingEdits[setting.id] ?: setting.value
             when (setting.kind) {
                 SettingKind.BOOLEAN -> toggle(setting.title, value.equals("true", true)) { settingEdits[setting.id] = it.toString() }
-                SettingKind.CHOICE -> button("${setting.title}: $value", setting.choices.isNotEmpty()) {
+                SettingKind.CHOICE -> button("${setting.title}: $value", setting.choices.isNotEmpty(), key = setting.id) {
                     settingEdits[setting.id] = setting.choices[(setting.choices.indexOf(value) + 1) % setting.choices.size]
                     dirty = true
                 }
@@ -337,8 +408,9 @@ class DefaultGameUi : GameUi {
         body.add(Label(text, skin).apply { setWrap(true) }).minHeight(28f).row()
     }
 
-    private fun button(text: String, enabled: Boolean = true, action: () -> Unit) {
+    private fun button(text: String, enabled: Boolean = true, key: String = text, action: () -> Unit) {
         val button = TextButton(text, skin).apply {
+            name = key
             isDisabled = !enabled
             label.setWrap(true)
             addListener(object : ChangeListener() {
@@ -353,10 +425,10 @@ class DefaultGameUi : GameUi {
         button(text, enabled && !pending) { submit(command) }
 
     private fun edit(title: String, value: String, changed: (String) -> Unit) =
-        button("$title: ${value.ifEmpty { "(empty)" }}") { prompt(title, value, changed) }
+        button("$title: ${value.ifEmpty { "(empty)" }}", key = title) { prompt(title, value, changed) }
 
     private fun toggle(title: String, value: Boolean, changed: (Boolean) -> Unit) =
-        button("$title: ${if (value) "On" else "Off"}") { changed(!value); dirty = true }
+        button("$title: ${if (value) "On" else "Off"}", key = title) { changed(!value); dirty = true }
 
     private fun integerEdit(title: String, value: Int, minimum: Int, changed: (Int) -> Unit) =
         edit(title, value.toString()) { raw ->
@@ -444,6 +516,7 @@ class DefaultGameUi : GameUi {
     private fun moveFocus(direction: Int) {
         if (buttons.none { !it.isDisabled }) return
         buttons.getOrNull(focused)?.color = Color.WHITE
+        if (focused < 0) focused = if (direction > 0) -1 else 0
         do { focused = (focused + direction + buttons.size) % buttons.size } while (buttons[focused].isDisabled)
         val button = buttons[focused]
         button.color = Color.valueOf("99E9FF")

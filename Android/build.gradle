@@ -1,8 +1,9 @@
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import java.util.zip.CRC32
 
-configurations { gameTools; androidBackend; androidNatives }
+configurations { gameTools; androidBackend; androidNatives; backendPatchTools }
 ext.androidApplicationId = 'com.corrodinggames.rts.relaycn.libgdx'
 def nativeAbis = ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64']
 repositories {
@@ -12,8 +13,10 @@ repositories {
     }
 }
 dependencies {
+    backendPatchTools 'org.ow2.asm:asm-tree:9.9.1'
     implementation project(':Core')
     implementation project(':RmlUi')
+    runtimeOnly project(':Plugin-ClassicUi')
     gameTools framework('API-Mobile-Hook')
     androidBackend("com.badlogicgames.gdx:gdx-backend-android:${gdxVersion}") {
         exclude group: 'com.badlogicgames.gdx', module: 'gdx'
@@ -45,15 +48,109 @@ def androidGl = tasks.register('androidGl') {
         }
     }
 }
+def backendPatchClasses = layout.buildDirectory.dir('backend-patcher')
+def compileBackendPatch = tasks.register('compileBackendPatch', JavaCompile) {
+    source = fileTree('tools') { include '*.java' }
+    classpath = configurations.backendPatchTools
+    destinationDirectory = backendPatchClasses
+    options.release = 17
+    sourceCompatibility = '17'
+    targetCompatibility = '17'
+    options.encoding = 'UTF-8'
+}
+def patchedBackend = layout.buildDirectory.file('patched-backend/gdx-backend-android.jar')
+def patchAndroidBackend = tasks.register('patchAndroidBackend', JavaExec) {
+    dependsOn androidGl, compileBackendPatch
+    classpath = files(backendPatchClasses) + configurations.backendPatchTools
+    mainClass = 'PatchAndroidBackend'
+    inputs.dir(androidLibraries)
+    inputs.files(compileBackendPatch)
+    outputs.file(patchedBackend)
+    doFirst {
+        def originalBackend = fileTree(androidLibraries).matching { include 'gdx-backend-android-*/classes.jar' }.singleFile
+        args originalBackend.absolutePath, patchedBackend.get().asFile.absolutePath
+    }
+}
+def backendPatchTestClasses = layout.buildDirectory.dir('backend-patcher-test')
+def compileBackendPatchTest = tasks.register('compileBackendPatchTest', JavaCompile) {
+    dependsOn compileBackendPatch, tasks.named('compileKotlin')
+    source = fileTree('tools-test') { include '*.java' }
+    classpath = files(backendPatchClasses, sourceSets.main.output) + configurations.backendPatchTools +
+            configurations.compileClasspath
+    destinationDirectory = backendPatchTestClasses
+    options.release = 17
+    sourceCompatibility = '17'
+    targetCompatibility = '17'
+    options.encoding = 'UTF-8'
+}
+def backendPatchTest = tasks.register('backendPatchTest', JavaExec) {
+    dependsOn patchAndroidBackend, compileBackendPatchTest, tasks.named('compileKotlin')
+    classpath = files(backendPatchClasses, backendPatchTestClasses, sourceSets.main.output) +
+            configurations.backendPatchTools + configurations.runtimeClasspath
+    mainClass = 'AndroidBackendPatchTest'
+    doFirst {
+        args fileTree(androidLibraries).matching { include 'gdx-backend-android-*/classes.jar' }.singleFile.absolutePath,
+                patchedBackend.get().asFile.absolutePath,
+                layout.buildDirectory.file('backend-patcher-test/rejected.jar').get().asFile.absolutePath
+    }
+}
+def clientLifecycleTest = tasks.register('clientLifecycleTest', JavaExec) {
+    dependsOn compileBackendPatchTest
+    classpath = files(backendPatchTestClasses, sourceSets.main.output) + configurations.compileClasspath
+    mainClass = 'AndroidGameClientTest'
+}
+def audioFilesTest = tasks.register('audioFilesTest', JavaExec) {
+    dependsOn compileBackendPatchTest
+    classpath = files(backendPatchTestClasses, sourceSets.main.output) + configurations.backendPatchTools +
+            configurations.compileClasspath
+    mainClass = 'AndroidAudioFilesTest'
+}
+tasks.named('check') { dependsOn backendPatchTest, clientLifecycleTest, audioFilesTest }
 // 各依赖保留独立 JAR，R8 分别读取其规则并检查重复类，避免展平时丢失元数据。
 dependencies {
     implementation files(provider {
         configurations.androidBackend.files.findAll { it.name.endsWith('.jar') } +
-                fileTree(androidLibraries).matching { include '**/*.jar' }.files
-    }).builtBy(androidGl)
+                fileTree(androidLibraries).matching {
+                    include '**/*.jar'
+                    exclude 'gdx-backend-android-*/classes.jar'
+                }.files + patchedBackend.get().asFile
+    }).builtBy(patchAndroidBackend)
 }
 apply from: 'resources.gradle'
 def sdkRoot = providers.gradleProperty('androidSdk').orElse(providers.environmentVariable('ANDROID_HOME'))
+def ndkRoot = providers.gradleProperty('androidNdk').orElse(providers.environmentVariable('ANDROID_NDK_HOME'))
+        .orElse(sdkRoot.map { new File(it, 'ndk/28.2.13676358').path })
+def cmake = providers.gradleProperty('cmakeExecutable').orElse('cmake')
+def nativeSource = project(':RmlUi').file('Native')
+def androidRmlLibraries = nativeAbis.collectEntries { abi ->
+    def buildDir = project(':RmlUi').layout.buildDirectory.dir("android/${abi}").get().asFile
+    def suffix = abi.replaceAll('[^A-Za-z0-9]', '_')
+    def configure = tasks.register("configureRmlUi_${suffix}", Exec) {
+        inputs.dir(nativeSource)
+        inputs.property('ndk', ndkRoot)
+        inputs.property('cmake', cmake)
+        inputs.property('ninja', providers.gradleProperty('ninjaExecutable').orElse(''))
+        inputs.property('rmluiSourceDir', providers.gradleProperty('rmluiSourceDir').orElse(''))
+        inputs.property('freetypeSourceDir', providers.gradleProperty('freetypeSourceDir').orElse(''))
+        outputs.file(new File(buildDir, 'CMakeCache.txt'))
+        doFirst {
+            def toolchain = new File(ndkRoot.get(), 'build/cmake/android.toolchain.cmake')
+            commandLine cmake.get(), '-S', nativeSource, '-B', buildDir, '-G', 'Ninja',
+                    "-DCMAKE_TOOLCHAIN_FILE=${toolchain}", "-DANDROID_ABI=${abi}", '-DANDROID_PLATFORM=android-21',
+                    '-DANDROID_STL=c++_static', '-DCMAKE_BUILD_TYPE=Release',
+                    "-DRMLUI_SOURCE_DIR=${providers.gradleProperty('rmluiSourceDir').getOrElse('')}",
+                    "-DFETCHCONTENT_SOURCE_DIR_FREETYPE=${providers.gradleProperty('freetypeSourceDir').getOrElse('')}"
+            providers.gradleProperty('ninjaExecutable').orNull?.with { args "-DCMAKE_MAKE_PROGRAM=${it}" }
+        }
+    }
+    def library = new File(buildDir, 'librw_rmlui.so')
+    def build = tasks.register("buildRmlUi_${suffix}", Exec) {
+        dependsOn configure
+        // Ninja 跟踪原生依赖和本地源码，并在所有输入未变时直接返回。
+        commandLine cmake.get(), '--build', buildDir, '--target', 'rw_rmlui', '--parallel', '4'
+    }
+    [(abi): files(library).builtBy(build)]
+}
 def sdkTools = providers.gradleProperty('androidBuildTools').orElse('35.0.0')
 def androidJar = sdkRoot.map { new File(it, 'platforms/android-35/android.jar') }
 def toolsDir = sdkRoot.map { new File(it, 'build-tools/' + sdkTools.get()) }
@@ -102,8 +199,9 @@ tasks.register('mergeDex', JavaExec) {
 }
 def unsigned = layout.buildDirectory.file('game/unsigned.apk')
 tasks.register('assembleUnsigned') {
-    dependsOn 'mergeDex'
-    inputs.files(original, manifest, merged, linkedAndroidResources, tasks.jar.archiveFile, configurations.runtimeClasspath, configurations.androidNatives)
+    dependsOn 'mergeDex', 'preserveTranslationResources'
+    inputs.files(androidRmlLibraries.values())
+    inputs.files(original, manifest, merged, linkedAndroidResources, preservedAndroidResourceTable, tasks.jar.archiveFile, configurations.runtimeClasspath, configurations.androidNatives)
     outputs.file(unsigned)
     doLast {
         def services = [:].withDefault { new LinkedHashSet<String>() }
@@ -134,7 +232,7 @@ tasks.register('assembleUnsigned') {
                 manifest.get().asFile.withInputStream { it.transferTo(out) }
                 out.closeEntry()
                 new ZipFile(linkedAndroidResources.get().asFile).withCloseable { resources ->
-                    resources.entries().findAll { !it.directory && (it.name == 'resources.arsc' || it.name.startsWith('res/')) }.each { entry ->
+                    resources.entries().findAll { !it.directory && it.name.startsWith('res/') }.each { entry ->
                         def copy = new ZipEntry(entry.name)
                         if (entry.method == ZipEntry.STORED) {
                             copy.method = ZipEntry.STORED; copy.size = entry.size; copy.crc = entry.crc
@@ -143,6 +241,16 @@ tasks.register('assembleUnsigned') {
                         resources.getInputStream(entry).withCloseable { it.transferTo(out) }; out.closeEntry()
                     }
                 }
+                def table = preservedAndroidResourceTable.get().asFile.bytes
+                def checksum = new CRC32()
+                checksum.update(table)
+                def tableEntry = new ZipEntry('resources.arsc')
+                tableEntry.method = ZipEntry.STORED
+                tableEntry.size = table.length
+                tableEntry.crc = checksum.value
+                out.putNextEntry(tableEntry)
+                out.write(table)
+                out.closeEntry()
                 fileTree(merged).matching { include 'classes*.dex' }.files.sort().each { file ->
                     out.putNextEntry(new ZipEntry(file.name)); file.withInputStream { it.transferTo(out) }; out.closeEntry()
                 }
@@ -158,6 +266,12 @@ tasks.register('assembleUnsigned') {
                             jar.getInputStream(entry).withCloseable { it.transferTo(out) }; out.closeEntry()
                         }
                     }
+                }
+                androidRmlLibraries.each { abi, libraries ->
+                    def library = libraries.singleFile
+                    out.putNextEntry(new ZipEntry("lib/${abi}/${library.name}"))
+                    library.withInputStream { it.transferTo(out) }
+                    out.closeEntry()
                 }
             }
         }
