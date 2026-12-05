@@ -33,6 +33,14 @@ java -jar game-lib.jar
 
 ## 选择界面
 
+桌面 JNI 库可在仓库根目录通过现有任务构建，需先准备 CMake 3.24 或更新版本与本机 C/C++ 工具链：
+
+```shell
+gradle :RmlUi:buildNative
+```
+
+构建目录为 `RmlUi/build/native/`，动态库位置随 CMake 生成器与平台变化；将实际产物路径传给下面的 `rw.rmlui.library`。
+
 默认界面为 Scene2D（`libgdx`）。RmlUi 工厂已随桌面模块依赖引入；准备与 JVM 架构匹配的 JNI 动态库后，在游戏目录运行：
 
 ```shell
