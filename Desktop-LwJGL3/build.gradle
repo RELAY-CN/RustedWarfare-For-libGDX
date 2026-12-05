@@ -74,8 +74,9 @@ sourceSets {
     }
     patcher {
         java.srcDir 'src/patcher/java'
-        compileClasspath += sourceSets.main.output
-        runtimeClasspath += sourceSets.main.output
+        // Shadow 的字段类型在编译与反射读取注解时需要原版 Slick；这些编译依赖不会打入运行包。
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
     }
 }
 
@@ -102,6 +103,8 @@ configurations.portableTestRuntimeOnly.extendsFrom configurations.testRuntimeOnl
 dependencies {
     bundled framework('API-Desktop-Hook')
     patcherImplementation framework('API-Desktop-Tools')
+    // ASM 是 Tools 的 implementation 依赖；注解编译复用其运行 classpath，不把工具打入游戏包。
+    compileOnly files(configurations.patcherRuntimeClasspath)
     bundled 'org.jetbrains.kotlin:kotlin-stdlib:2.4.21'
     bundled 'org.jspecify:jspecify:1.0.0'
     modules.each {

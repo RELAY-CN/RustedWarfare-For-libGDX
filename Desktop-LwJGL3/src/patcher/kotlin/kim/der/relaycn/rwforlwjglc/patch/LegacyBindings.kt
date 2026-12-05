@@ -56,11 +56,6 @@ object LegacyBindings {
                     signature: String?,
                     exceptions: Array<out String>?,
                 ): MethodVisitor? {
-                    if (reader.className == RESOURCE_TYPE && name == "finalize" && descriptor == "()V") {
-                        changed = true
-                        // GL 上下文属于渲染线程，Finalizer 线程不能释放纹理。
-                        return null
-                    }
                     return object : MethodVisitor(
                         Opcodes.ASM9,
                         super.visitMethod(access, name, descriptor, signature, exceptions),

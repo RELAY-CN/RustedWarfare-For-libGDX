@@ -19,7 +19,8 @@ object GamePatcher {
             platformEntries = { entries -> PlatformNatives.collect(args[3], Path.of(args[4]), entries) },
         ) { type, bytes, hierarchy ->
             val desktop = patchDesktopMenu(type, bytes, hierarchy)
-            LegacyBindings.remap(OffscreenBindings.apply(type, desktop))
+            val offscreen = OffscreenBindings.apply(type, desktop)
+            LegacyBindings.remap(OffscreenMixins.transform(type, offscreen, hierarchy))
         }
     }
 }

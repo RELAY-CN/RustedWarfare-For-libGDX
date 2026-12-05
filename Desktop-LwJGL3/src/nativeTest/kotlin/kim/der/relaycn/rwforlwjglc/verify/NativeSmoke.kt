@@ -5,6 +5,7 @@ import kim.der.relaycn.rwforlwjglc.compat.Display
 import kim.der.relaycn.rwforlwjglc.compat.DisplayMode
 import kim.der.relaycn.rwforlwjglc.compat.FramePacer
 import kim.der.relaycn.rwforlwjglc.compat.Mouse
+import kim.der.relaycn.rwforlwjglc.runtime.GeneratedTexture
 import kim.der.relaycn.rwforlwjglc.runtime.RuntimeFixes
 import kim.der.relaycn.rwforlwjglc.runtime.TextureResources
 import org.lwjgl.glfw.GLFW.glfwGetPrimaryMonitor
@@ -33,6 +34,7 @@ import org.lwjgl.opengl.GL11.glGetInteger
 import org.lwjgl.opengl.GL11.glIsTexture
 import org.newdawn.slick.Image
 import org.newdawn.slick.opengl.InternalTextureLoader
+import org.newdawn.slick.opengl.SlickCallable
 import org.newdawn.slick.opengl.TextureImpl
 import org.newdawn.slick.opengl.pbuffer.GraphicsFactory
 import java.io.ByteArrayInputStream
@@ -49,6 +51,11 @@ object NativeSmoke {
         Display.create()
         try {
             verifyCapabilities()
+            verifySafeBlockCleanup()
+            check(Class.forName("com.corrodinggames.rts.java.s", false, javaClass.classLoader)
+                .declaredMethods.none { it.name == "finalize" && it.parameterCount == 0 }) {
+                "Texture finalizer must not release GL resources on the Finalizer thread"
+            }
             verifyWindowSize()
             repeat(500) {
                 val id = allocateTexture()
@@ -128,6 +135,29 @@ object NativeSmoke {
     private fun verifyCapabilities() {
         val reported: Any = GraphicsFactory.getGLContextCapabilitiesCached()
         check(reported === GL.getCapabilities()) { "Slick did not return the current LWJGL capabilities" }
+        check(GraphicsFactory::class.java.declaredFields.none { it.name == "cachedGLContextContextCapabilities" })
+    }
+
+    private fun verifySafeBlockCleanup() {
+        val texture = TextureImpl("safe-block", GL_TEXTURE_2D, allocateTexture())
+        val lastUsed = SlickCallable::class.java.getDeclaredField("lastUsed").apply { isAccessible = true }
+        try {
+            // 早退必须保持字段；正常离开必须先恢复绑定，再释放缓存强引用。
+            lastUsed.set(null, texture)
+            SlickCallable.leaveSafeBlock()
+            check(lastUsed.get(null) === texture) { "Inline cleanup incorrectly changed the early return" }
+            texture.bind()
+            SlickCallable.enterSafeBlock()
+            check(lastUsed.get(null) === texture)
+            SlickCallable.leaveSafeBlock()
+            check(lastUsed.get(null) == null) { "Slick retained the restored texture" }
+            check(TextureImpl.getLastBind() === texture) { "Cleanup ran before restoring the texture binding" }
+        } finally {
+            lastUsed.set(null, null)
+            texture.release()
+            TextureResources.drain()
+        }
+        println("Inline RETURN: early return, binding restore and Shadow cleanup passed")
     }
 
     private fun checkWindowSize(width: Int, height: Int) {
@@ -201,6 +231,7 @@ object NativeSmoke {
 
     private fun createTarget(destroy: Boolean): Target {
         val image = Image(32, 32)
+        check(image.texture is GeneratedTexture) { "NEW redirect did not create a GeneratedTexture" }
         val graphics = image.graphics
         val shared = image.getSubImage(0, 0, 16, 16)
         check(shared.graphics === graphics) { "Shared texture lost its offscreen graphics" }
