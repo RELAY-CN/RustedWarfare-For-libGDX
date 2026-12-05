@@ -47,7 +47,7 @@ java -Drw.ui=my-ui -jar game-lib.jar
 
 [RmlUi](https://github.com/mikke89/RmlUi) 通过 `RmlGameUiFactory`（ID 为 `rmlui`）接入同一 `GameUi` 接口。`RmlNative` 用 JNI 传递几何、纹理、裁剪、输入与按钮事件；`RmlRenderer` 使用 libGDX 绘图。原生端不持有游戏引擎对象，调用限定在渲染线程。
 
-Linux x86 与 x86-64 原生库已编译，Linux 桌面已显示中文菜单。单人按钮进入对局、Android 和 Windows native 运行、跨平台联机仍需验证。选择 RmlUi 和指定动态库的方法见[构建文档](build.md#选择界面)。
+Linux x86 与 x86-64 原生库已编译，Linux x86-64 已从 RmlUi 中文菜单进入单人地图 *Bridges Over Lava*，对应画面见[项目首页](../README.md)。Linux x86 完整客户端、Android 和 Windows 的 RmlUi 运行、跨平台联机仍需验证。选择 RmlUi 和指定动态库的方法见[构建文档](build.md#选择界面)。
 
 ## LWJGL3 模块
 
