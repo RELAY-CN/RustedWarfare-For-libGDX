@@ -1,13 +1,14 @@
 # 测试与排障
 
 本页介绍 LWJGL3 子模块的链接检查、渲染测试、帧时间测量与常见问题。
+当前离屏注解迁移需要本地框架版本；先按[构建说明](build.md#构建输入)发布，再使用下面的 `-PframeworkLocal` 命令。
 
 ## 启动和 Java
 
 在 Windows 上从 libGDX 仓库根目录运行以下命令，把原版素材和构建结果复制到根目录的 `.cache/Desktop-LwJGL3/test-game/`。原版附带的 JVM、存档和录像会跳过。
 
 ```powershell
-gradle :Desktop-LwJGL3:copyTestGame "-PoriginalDir=D:/Games/Rusted Warfare"
+gradle :Desktop-LwJGL3:copyTestGame -PframeworkLocal "-PoriginalDir=D:/Games/Rusted Warfare"
 Push-Location .cache/Desktop-LwJGL3/test-game
 java -jar game-lib.jar
 Pop-Location
@@ -26,16 +27,28 @@ java "-Drw.openglLibrary=D:/Mesa/x64/opengl32.dll" -jar game-lib.jar
 `bundleGame` 会运行单测、检查 LWJGL 方法与字段，并校验补丁类。要实际创建 OpenGL 和 OpenAL 上下文，运行 `nativeSmoke`。它按运行 Gradle 的宿主平台选择原生库。在 Linux x64 上可通过 `-PnativeDirLinuxX64` 指向 Linux 游戏的原生库目录。
 
 ```powershell
-gradle :Desktop-LwJGL3:nativeSmoke "-PoriginalDir=D:/Games/Rusted Warfare"
+gradle :Desktop-LwJGL3:nativeSmoke -PframeworkLocal "-PoriginalDir=D:/Games/Rusted Warfare"
 ```
 
 测试覆盖窗口大小、鼠标坐标、上下文重建、纹理重载、离屏子图与 FBO、音频管道关闭、OpenAL 资源回收和帧定时。GLFW 能枚举到显示器时还会切换独占全屏。无声卡环境可以使用 OpenAL Soft 的空设备。
+离屏注解回归还检查 NEW 重定向得到的纹理子类、早退分支不清状态、恢复绑定后 Shadow 字段清零，
+以及失效缓存字段和 Finalizer 的删除。
 
 ```powershell
-gradle :Desktop-LwJGL3:nativeSmoke "-PoriginalDir=D:/Games/Rusted Warfare" "-PtestNullAudio=true" "-PtestOpenGL=D:/Mesa/x64/opengl32.dll"
+gradle :Desktop-LwJGL3:nativeSmoke -PframeworkLocal "-PoriginalDir=D:/Games/Rusted Warfare" "-PtestNullAudio=true" "-PtestOpenGL=D:/Mesa/x64/opengl32.dll"
 ```
 
 空设备只适合检查音频调用和资源释放。要核对混音输出，可用 OpenAL Soft 的 wave 驱动录制主菜单音乐，或接上扬声器试听。
+
+Mesa 默认后端若在 FBO 创建时退出，可显式选择 CPU 渲染器 `llvmpipe`。以下为 Bash/Git Bash 命令；
+`opengl32.dll` 及其配套 `libgallium_wgl.dll` 应来自同一安装目录。
+
+```bash
+GALLIUM_DRIVER=llvmpipe gradle :Desktop-LwJGL3:nativeSmoke -PframeworkLocal \
+  -PtestOpenGL=D:/Mesa/x64/opengl32.dll -PtestNullAudio=true
+```
+
+2026-12-05 在 Java 17、llvmpipe 和空音频设备下通过上述 smoke；GLFW 未检测到显示器，全屏检查被跳过。
 
 ## 菜单帧时间
 
