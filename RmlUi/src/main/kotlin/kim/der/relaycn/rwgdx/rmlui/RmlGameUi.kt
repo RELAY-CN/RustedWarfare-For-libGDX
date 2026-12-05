@@ -24,6 +24,7 @@ class RmlGameUi : GameUi {
     private var width = 1
     private var height = 1
     private var dirty = true
+    private var resetInput = false
     private var closed = false
     private var suspended = false
     private var pending = false
@@ -46,6 +47,9 @@ class RmlGameUi : GameUi {
     private val messages = ArrayDeque<String>()
     private val settingEdits = linkedMapOf<String, String>()
     private val actions = linkedMapOf<String, () -> Unit>()
+    private val lobby get() = state.room?.takeIf { state.phase == GamePhase.ROOM }
+    private val canStartRoom get() = lobby?.let { it.canStart && (!it.localIsHost || options == it.options) } == true
+    private val canReturnToRoom get() = state.phase == GamePhase.PAUSED && state.room?.localIsHost == true
 
     override fun attach(client: GameClient, host: UiHost) {
         check(renderer == null && !closed) { "RmlUi is already attached or closed" }
@@ -84,8 +88,10 @@ class RmlGameUi : GameUi {
         if (closed || snapshot == state) return
         val previous = state
         state = snapshot
-        if (snapshot.phase != previous.phase) { page = phasePage(snapshot.phase); status = ""; failed = false }
-        if (snapshot.room?.options != previous.room?.options) snapshot.room?.let { options = it.options }
+        if (snapshot.phase != previous.phase) { open(phasePage(snapshot.phase)); status = ""; failed = false }
+        if (snapshot.room?.options != previous.room?.options || snapshot.room?.localIsHost != previous.room?.localIsHost) {
+            options = snapshot.room?.options ?: RoomOptions()
+        }
         dirty = true
     }
 
@@ -118,7 +124,13 @@ class RmlGameUi : GameUi {
         try { RmlNative.render(native) } finally { target.end() }
     }
 
-    private fun open(next: Page) { page = next; dirty = true }
+    private fun open(next: Page) {
+        // 点击回调仍在 JNI 栈内，原生输入状态留到下一次装入文档时清理。
+        pressedButtons.clear()
+        resetInput = true
+        page = next
+        dirty = true
+    }
     private fun notice(text: String, error: Boolean = false) { status = text; failed = error; dirty = true }
 
     private fun submit(command: GameCommand, cancel: Boolean = false, success: () -> Unit = {}) {
@@ -203,9 +215,14 @@ class RmlGameUi : GameUi {
                 Page.HOST, Page.JOIN -> connectionForm()
                 Page.ROOM -> roomForm()
                 Page.MAPS -> {
+                    // Client 通过当前阶段的快照提供候选地图。
                     if (state.maps.isEmpty()) text("没有可用地图")
                     state.maps.forEach { map -> button(map.title) {
-                        if (mapReturn == Page.ROOM) options = options.copy(mapId = map.id) else singleMap = map.id
+                        if (state.maps.none { it.id == map.id }) return@button
+                        if (mapReturn == Page.ROOM) {
+                            if (lobby?.localIsHost != true) return@button
+                            options = options.copy(mapId = map.id)
+                        } else singleMap = map.id
                         open(mapReturn)
                     } }
                     button("返回") { open(mapReturn) }
@@ -214,7 +231,9 @@ class RmlGameUi : GameUi {
                 Page.PAUSE -> {
                     command("继续游戏", GameCommand.ResumeGame)
                     button("设置") { settingsReturn = page; open(Page.SETTINGS) }
-                    if (state.room != null) command("返回房间", GameCommand.ReturnToRoom)
+                    if (canReturnToRoom) button("返回房间") {
+                        if (canReturnToRoom) submit(GameCommand.ReturnToRoom)
+                    }
                     command("离开游戏", GameCommand.LeaveGame())
                 }
                 Page.CONNECTING -> {
@@ -242,7 +261,8 @@ class RmlGameUi : GameUi {
             button:disabled { background-color: #26313c; color: #b7c1cd; }
             .error { color: #ffb5b5; } .status { color: #b5e8ff; }
             </style></head><body><div id="panel">$body</div></body></rml>""".trimIndent()
-        RmlNative.loadDocument(native, document)
+        RmlNative.loadDocument(native, document, resetInput)
+        resetInput = false
         dirty = false
         Gdx.app.log("RmlUi", "Document loaded: ${page.name}, ${actions.size} actions")
     }
@@ -261,21 +281,35 @@ class RmlGameUi : GameUi {
 
     private fun StringBuilder.roomForm() {
         val room = state.room ?: run { text("正在读取房间信息…"); return }
-        text(if (room.localIsHost) "你是房主" else "等待房主开始游戏")
+        text(when {
+            room.localIsHost -> "你是房主"
+            room.canStart -> "你拥有房间控制权"
+            else -> "等待房主开始游戏"
+        })
         room.players.forEach { player ->
             text("${player.name}${if (player.local) "（你）" else ""} · ${if (player.spectator) "观战" else "队伍 ${player.team}"}")
-            if (room.localIsHost || player.local) {
-                button("调整队伍：${player.name}") { prompt("队伍编号", player.team.toString()) { raw ->
-                    val team = raw.toIntOrNull()
-                    if (team == null || team < -1) notice("请输入有效队伍编号", true)
-                    else submit(GameCommand.SetPlayerTeam(player.id, team, false))
-                } }
-                command(if (player.spectator) "加入对局：${player.name}" else "观战：${player.name}", GameCommand.SetPlayerTeam(player.id, player.team, !player.spectator))
+            if (canChangeTeam(player)) {
+                val teamAction = when {
+                    player.spectator && player.local -> "重新参战"
+                    player.spectator -> "让 ${player.name} 重新参战"
+                    player.local -> "调整我的队伍"
+                    else -> "调整 ${player.name} 的队伍"
+                }
+                button(teamAction) { promptForTeam(player) }
+                if (!player.spectator) {
+                    button(if (player.local) "进入观战" else "让 ${player.name} 观战") {
+                        if (canChangeTeam(player)) submit(GameCommand.SetPlayerTeam(player.id, player.team, spectator = true))
+                    }
+                }
             }
-            if (room.localIsHost && !player.local) command("移出房间：${player.name}", GameCommand.KickPlayer(player.id))
+            if (canKick(player)) button("移出房间：${player.name}") {
+                if (canKick(player)) submit(GameCommand.KickPlayer(player.id))
+            }
         }
         if (room.localIsHost) {
-            button("地图：${state.maps.firstOrNull { it.id == options.mapId }?.title ?: options.mapId}") { mapReturn = page; open(Page.MAPS) }
+            button("地图：${state.maps.firstOrNull { it.id == options.mapId }?.title ?: options.mapId}") {
+                if (lobby?.localIsHost == true) { mapReturn = Page.ROOM; open(Page.MAPS) }
+            }
             integer("初始资金", options.startingCredits, 0) { options = options.copy(startingCredits = it) }
             edit("收入倍率", options.incomeMultiplier.toString()) {
                 val value = it.toFloatOrNull()
@@ -287,15 +321,45 @@ class RmlGameUi : GameUi {
             button("AI 难度：${options.aiDifficulty}") { options = options.copy(aiDifficulty = if (options.aiDifficulty >= 3) -2 else options.aiDifficulty + 1); dirty = true }
             toggle("禁用核武器", options.noNukes) { options = options.copy(noNukes = it) }
             toggle("共享控制", options.sharedControl) { options = options.copy(sharedControl = it) }
-            command("应用房间配置", GameCommand.ConfigureRoom(options))
-            command("开始游戏", GameCommand.StartGame, room.canStart && room.options == options)
+            button("应用房间配置") { applyRoomOptions() }
         } else text("地图：${state.maps.firstOrNull { it.id == room.options.mapId }?.title ?: room.options.mapId}")
+        if (room.canStart) button("开始游戏", canStartRoom) {
+            if (canStartRoom) submit(GameCommand.StartGame)
+        }
         text("聊天")
         messages.forEach { text(it) }
         edit("消息", chat) { chat = it }
         toggle("仅队伍可见", teamChat) { teamChat = it }
         button("发送消息", chat.isNotBlank()) { submit(GameCommand.SendChat(chat.trim(), teamChat)) { chat = "" } }
         command("离开房间", GameCommand.LeaveGame())
+    }
+
+    // 代理房主的控制权通过开局权限体现。成员可以向服务器申请调整自己。
+    private fun canChangeTeam(player: PlayerSnapshot) =
+        lobby?.let { player in it.players && (player.local || it.localIsHost || it.canStart) } == true
+
+    private fun canKick(player: PlayerSnapshot) =
+        !player.local && lobby?.let { it.localIsHost && player in it.players } == true
+
+    private fun promptForTeam(player: PlayerSnapshot) {
+        if (!canChangeTeam(player)) return
+        prompt("队伍编号（从 0 开始）", player.team.coerceAtLeast(0).toString()) { raw ->
+            if (!canChangeTeam(player)) return@prompt
+            val team = raw.trim().toIntOrNull()
+            if (team == null || team < 0) notice("请输入不小于 0 的队伍编号", true)
+            else submit(GameCommand.SetPlayerTeam(player.id, team))
+        }
+    }
+
+    private fun applyRoomOptions() {
+        if (lobby?.localIsHost != true) return
+        val submitted = options
+        submit(GameCommand.ConfigureRoom(submitted)) {
+            // 重选同一张图时服务端配置可能保持相等，仍需以已确认的快照同步草稿。
+            if (options == submitted) {
+                client.snapshot().room?.takeIf { it.localIsHost }?.let { options = it.options }
+            }
+        }
     }
 
     private fun StringBuilder.settingsForm() {
@@ -348,9 +412,9 @@ class RmlGameUi : GameUi {
                 pressedButtons.add(event.button)
                 RmlNative.pointerMove(native, event.x, event.y); RmlNative.pointerButton(native, event.button, true)
             }
-            is UiInput.PointerUp -> if (event.pointer == 0) {
-                try { RmlNative.pointerMove(native, event.x, event.y); RmlNative.pointerButton(native, event.button, false) }
-                finally { pressedButtons.remove(event.button) }
+            is UiInput.PointerUp -> if (event.pointer == 0 && pressedButtons.remove(event.button)) {
+                RmlNative.pointerMove(native, event.x, event.y)
+                RmlNative.pointerButton(native, event.button, false)
             }
             is UiInput.Scroll -> RmlNative.scroll(native, event.x, event.y)
         }

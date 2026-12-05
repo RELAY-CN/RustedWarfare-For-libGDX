@@ -142,7 +142,18 @@ tasks.register('linkResources', Exec) {
     }
 }
 
+def preserved = layout.buildDirectory.file('resources/resources.arsc')
+tasks.register('preserveTranslationResources', JavaExec) {
+    dependsOn 'linkResources'
+    classpath = configurations.gameTools
+    mainClass = 'kim.der.relaycn.rwframework.pe.AndroidResourceTable'
+    inputs.files(original, linked)
+    outputs.file(preserved)
+    doFirst { args file(original.get()).absolutePath, linked.get().asFile.absolutePath, preserved.get().asFile.absolutePath }
+}
+
 sourceSets.main.java.srcDir(generated)
 tasks.named('compileJava') { dependsOn 'linkResources' }
 tasks.named('compileKotlin') { dependsOn 'linkResources' }
 ext.linkedAndroidResources = linked
+ext.preservedAndroidResourceTable = preserved

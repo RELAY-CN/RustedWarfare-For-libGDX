@@ -8,7 +8,7 @@ configure(subprojects.findAll { it.path != ':Java-Doc' }) {
     apply plugin: 'org.jetbrains.kotlin.jvm'
     def frameworkGroup = 'com.github.RELAY-CN.RustedWarfare-Framework-Api'
     def frameworkLocal = providers.gradleProperty('frameworkLocal').isPresent()
-    def frameworkVersion = frameworkLocal ? 'local' : '8ce4591'
+    def frameworkVersion = frameworkLocal ? 'local' : 'c0e312005e'
 
     repositories {
         mavenCentral()

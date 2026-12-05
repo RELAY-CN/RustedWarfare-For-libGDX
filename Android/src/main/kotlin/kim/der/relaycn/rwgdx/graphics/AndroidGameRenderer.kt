@@ -30,6 +30,7 @@ class AndroidGameRenderer private constructor(
     private var mode: a? = null
     private var errorImage: e? = null
     private var closed = false
+    private var graphicsReleased = false
     override val renderer: fi get() = this
     init { GameEngine.aV = true }
     override fun resize(width: Int, height: Int) = canvas.resize(width, height)
@@ -43,12 +44,20 @@ class AndroidGameRenderer private constructor(
         check(root == null) { "Only the root renderer owns context restoration" }
         val renderers = listOf(this) + children
         val dimensions = renderers.map { it.canvas.width to it.canvas.height }
-        renderers.forEach { it.canvas.close(); it.shaders.values.forEach(ShaderProgram::dispose); it.shaders.clear() }
+        if (!graphicsReleased) renderers.forEach { it.canvas.close(); it.shaders.values.forEach(ShaderProgram::dispose); it.shaders.clear() }
         images.forEach { it.restoreContext() }
         renderers.forEachIndexed { index, renderer ->
             renderer.canvas = GdxCanvas(renderer.target?.image)
             renderer.canvas.resize(dimensions[index].first, dimensions[index].second)
         }
+        graphicsReleased = false
+    }
+    override fun releaseGraphics() {
+        check(root == null)
+        if (graphicsReleased) return
+        (listOf(this) + children).forEach { it.canvas.close(); it.shaders.values.forEach(ShaderProgram::dispose); it.shaders.clear() }
+        images.forEach { it.commitPixels(); it.image.releaseGraphics() }
+        graphicsReleased = true
     }
     private fun wrapped(value: e): AndroidGameImage = value as? AndroidGameImage
         ?: error("Unsupported Android image: ${value.javaClass.name}")
@@ -179,7 +188,8 @@ class AndroidGameRenderer private constructor(
     override fun a(shader: fo) { program(shader) }
     override fun close() {
         if (closed) return
-        canvas.close(); shaders.values.forEach(ShaderProgram::dispose); shaders.clear()
+        if (!owner.graphicsReleased) canvas.close()
+        shaders.values.forEach(ShaderProgram::dispose); shaders.clear()
         if (root == null) { children.toList().forEach { it.close() }; children.clear(); images.toList().forEach { it.dispose() } }
         else owner.children.remove(this)
         closed = true

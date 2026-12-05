@@ -7,7 +7,7 @@ object RmlNative {
         if (path == null) System.loadLibrary("rw_rmlui") else System.load(path)
     }
     @JvmStatic external fun create(callbacks: RmlCallbacks, font: ByteArray, width: Int, height: Int, density: Float): Long
-    @JvmStatic external fun loadDocument(handle: Long, rml: String)
+    @JvmStatic external fun loadDocument(handle: Long, rml: String, resetInput: Boolean)
     @JvmStatic external fun render(handle: Long)
     @JvmStatic external fun resize(handle: Long, width: Int, height: Int, density: Float)
     @JvmStatic external fun pointerMove(handle: Long, x: Int, y: Int): Boolean

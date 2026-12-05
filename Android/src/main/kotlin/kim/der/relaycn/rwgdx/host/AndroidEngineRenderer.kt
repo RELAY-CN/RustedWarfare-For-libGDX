@@ -10,4 +10,5 @@ interface AndroidEngineRenderer : AutoCloseable {
     fun beginFrame()
     fun endFrame()
     fun resume()
+    fun releaseGraphics()
 }

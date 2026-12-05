@@ -95,6 +95,14 @@ class GdxImage private constructor(private var pixels: Pixmap) : AutoCloseable {
     }
 
     fun save(file: FileHandle) { readPixels(); PixmapIO.writePNG(file, pixels) }
+    /** 保留引擎仍引用的像素，释放属于当前宿主的 GPU 对象。 */
+    fun releaseGraphics() {
+        check(!closed)
+        readPixels()
+        GdxCanvas.suspendActive()
+        framebuffer?.dispose(); gpu?.dispose()
+        framebuffer = null; gpu = null; dirty = true
+    }
     override fun close() {
         if (closed) return
         GdxCanvas.suspendActive()

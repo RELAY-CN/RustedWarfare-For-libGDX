@@ -2,8 +2,6 @@
 
 ![宿主与 UI 分层原理图](images/architecture.svg)
 
-源码职责原理图；运行界面见[项目首页](../README.md)，构建命令见[构建与运行](build.md)。
-
 ## 模块职责
 
 | 模块 | 内容 |
@@ -12,47 +10,50 @@
 | `Desktop` | `DesktopLauncher`、桌面引擎适配、输入、音频与组包入口 |
 | `Android` | `RwGdxActivity`、`AndroidGameRenderer`、`AndroidGameClient`、触摸与生命周期适配 |
 | `RmlUi` | `RmlGameUiFactory`、RML 页面、libGDX 绘制回调与 JNI 桥 |
+| `Plugin-ClassicUi` | 使用原版素材的 Scene2D 界面插件，注册 `classic` 工厂 |
 | `Desktop-LwJGL3` | 保留旧桌面兼容路径的技术探索 |
-| `Java-Doc` | 聚合上述模块的 Dokka 文档 |
+| `Java-Doc` | 使用 Dokka 聚合其余六个模块的 API 文档 |
 
-Framework 的 `API` 定义 `GameClient`、`GameUi`、`UiHost` 和 `GameUiController`。平台 client 负责将命令、快照、事件映射到原版引擎；UI 通过这些接口工作，不直接持有平台 Activity 或混淆引擎类型。
+Framework 的 `API` 定义 `GameClient`、`GameUi`、`UiHost` 和 `GameUiController`。界面通过这些接口发送命令、读取快照并接收事件。平台客户端负责与原版引擎交互。
 
 ## 一帧如何执行
 
 桌面入口调用 `Lwjgl3Application(DesktopGameApplication(), config)`。Android 入口继承 `AndroidApplication`，通过 `initialize` 安装 `AndroidGameApplication`。两个宿主均由 libGDX 驱动帧循环，使用引擎标志抑制原版自行启动第二条游戏线程。
 
-宿主先开始绘图帧、推进引擎，再结束游戏绘图并绘制 UI。桌面通过 `DesktopGameRenderer` 将原版绘图接口接到 Core；Android 通过 `AndroidGameRenderer` 和 `AndroidFrameCanvas` 对接原版绘图接口。`RwGdxActivity` 直接创建 `DefaultAndroidGameIntegration`，由它提供 Android 渲染器和客户端。
+宿主在绘图帧内推进引擎，再绘制 UI。桌面通过 `DesktopGameRenderer` 将原版绘图接口接到 `Core`。Android 入口 `RwGdxActivity` 直接创建 `DefaultAndroidGameIntegration`，由它提供渲染器和客户端。渲染侧通过 `AndroidGameRenderer` 和 `AndroidFrameCanvas` 对接原版绘图接口。
 
-输入优先交给 UI，未消费的游戏输入再送到引擎。窗口或 Surface 尺寸变化同步到渲染器、引擎与 UI；关闭时分别释放 UI、client 和绘图资源。
+输入优先交给 UI，未消费的游戏输入再送到引擎。窗口或 Surface 尺寸变化会同步到渲染器、引擎与 UI。宿主在原版帧前后调用协议插件的帧回调。关闭时释放 UI、客户端、插件和绘图资源。
 
 ## 替换 UI
 
-默认工厂是 `DefaultGameUiFactory`，ID 为 `libgdx`。Scene2D 和 RmlUi 均提供单人、建房、加入、房间、地图、设置与暂停页。桌面和 Android 的 `GameClient` 将 UI 命令接到各自的原版引擎，覆盖房间配置、队伍、踢人、开局、聊天及设置保存；当前 Android 客户端拒绝切换为观战者。入房使用异步连接，并处理取消、握手超时与过期回调。
+默认界面 `classic` 由 `ClassicUiPlugin` 注册，使用原版素材和 Scene2D 控件呈现近似原版的样式。标准 Scene2D 工厂的 ID 为 `libgdx`，RmlUi 的 ID 为 `rmlui`。三种界面均提供单人、建房、加入、房间、地图、设置与暂停页。桌面和 Android 的 `GameClient` 将 UI 命令接到各自的原版引擎，覆盖房间配置、队伍与观战、踢人、开局、聊天及设置保存。入房使用异步连接，并处理取消、握手超时与过期回调。
 
-自定义界面实现 Framework 的 `GameUiFactory`，并在 classpath 上提供 ServiceLoader 描述文件：
+新插件实现 Framework 的 `GamePlugin`，在加载时注册 `GameUiFactory`、设置或协议工厂，并在 classpath 上提供以下 `ServiceLoader` 描述文件。
 
 ```text
-META-INF/services/kim.der.relaycn.rwframework.ui.GameUiFactory
+META-INF/services/kim.der.relaycn.rwframework.plugin.GamePlugin
 ```
 
-文件内容是一行工厂的全限定类名。桌面启动参数示例：
+文件中填写插件实现类的全限定名。旧的 `META-INF/services/kim.der.relaycn.rwframework.ui.GameUiFactory` 描述文件仍可使用，由内置适配插件注册工厂。桌面默认从当前工作目录的 `plugins/` 加载外部 JAR，可通过 `-Drw.plugins=<目录>` 指定其他目录。通过 `rw.ui` 选择工厂。
 
 ```shell
 java -Drw.ui=my-ui -jar game-lib.jar
 ```
 
-`my-ui` 必须与工厂的 `id` 一致，找不到时明确报错。Android 也读取 `rw.ui` 系统属性，但设置方式由应用启动集成负责，不提供桌面式 `java -jar` 入口。实际替换与生命周期通过 `GameUiController` 管理。
+`my-ui` 必须与工厂的 `id` 一致，找不到工厂时启动报错。Android 从应用私有 `filesDir/plugins` 加载 JAR，文件根目录必须包含 `classes.dex`。Android 的 `rw.ui` Intent 字符串参数优先于同名系统属性，启动示例见[构建文档](build.md#选择界面)。两端的界面切换与生命周期由 `GameUiController` 管理。
+
+插件设置使用 `rw-framework-plugins` 存储：桌面使用 libGDX Preferences，Android 使用应用私有 SharedPreferences。插件与设置事务、注册项和协议实例均由 Framework 管理生命周期。
+
+## 协议扩展
+
+宿主按显式 `rw.protocol`、插件声明的首选协议、`legacy` 的顺序选择协议工厂。`legacy` 直接使用平台原客户端；显式指定不存在的工厂会报错。协议插件提供 `GameClient` 和帧回调，可扩展房间操作、设置与网络行为。现有发行包默认使用原版协议，BetterProtocol 状态同步插件仍在开发。
 
 ## RmlUi
 
-[RmlUi](https://github.com/mikke89/RmlUi) 通过 `RmlGameUiFactory`（ID 为 `rmlui`）接入同一 `GameUi` 接口。`RmlNative` 用 JNI 传递几何、纹理、裁剪、输入与按钮事件；`RmlRenderer` 使用 libGDX 绘图。原生端不持有游戏引擎对象，调用限定在渲染线程。
+RmlUi 通过 `RmlGameUiFactory`（ID 为 `rmlui`）接入 `GameUi`。`RmlNative` 用 JNI 传递几何、纹理、裁剪、输入与按钮事件，由 `RmlRenderer` 使用 libGDX 绘图。原生调用在渲染线程执行。[RmlUi 项目](https://github.com/mikke89/RmlUi)
 
-Linux x86 与 x86-64 原生库已编译，Linux x86-64 已从 RmlUi 中文菜单进入单人地图 *Bridges Over Lava*，对应画面见[项目首页](../README.md)。Linux x86 完整客户端、Android 和 Windows 的 RmlUi 运行、跨平台联机仍需验证。选择 RmlUi 和指定动态库的方法见[构建文档](build.md#选择界面)。
+Linux x86 和 x86-64 的 JNI 库均已编译，Android 包包含四种 ABI 的 JNI 库。Linux x86-64 与 Android 9 x86-64 已从 RmlUi 菜单进入单人对局。Linux x86 完整客户端、Android 其他 ABI 和 Windows 的 RmlUi 运行仍待实测。[选择界面](build.md#选择界面) · [运行画面](../README.md#运行画面)
 
 ## LWJGL3 模块
 
-`Desktop-LwJGL3` 是普通 Gradle 子模块，保留 Slick/libRocket 兼容链，用于 LWJGL3 窗口、输入、离屏绘制和音频的技术探索。它与 `Desktop`、`Android` 共用根构建和 Dokka 聚合；`Desktop` 不依赖该模块运行。
-
-## 图片来源
-
-`images/architecture.svg` 为源码职责原理图。`images/gdx-rmlui-menu.png` 为 Linux 桌面 RmlUi 菜单与地图绘制截图。LWJGL3 模块的 Windows 游戏画面和中文输入法示例见[模块首页](../Desktop-LwJGL3/README.md)。
+`Desktop-LwJGL3` 保留 Slick 和 libRocket 兼容层，用于探索 LWJGL3 窗口、输入、离屏绘制和音频。它作为普通 Gradle 子模块参与根构建和 Dokka 聚合，可以单独打包运行。[模块说明](../Desktop-LwJGL3/README.md)

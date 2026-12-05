@@ -9,6 +9,7 @@ dependencies {
     dokka(project(":Desktop"))
     dokka(project(":Android"))
     dokka(project(":RmlUi"))
+    dokka(project(":Plugin-ClassicUi"))
     dokka(project(":Desktop-LwJGL3"))
 }
 

@@ -10,6 +10,8 @@ import com.corrodinggames.rts.gameFramework.`as` as MusicPlayer
 class DesktopMusicFactory : aq(), AutoCloseable {
     private val tracks = mutableListOf<Music>()
     override fun a(manager: am) { e = manager }
+    // OpenALMusic 的更新与曲目集合由 libGDX 渲染线程管理。
+    override fun d() = false
     override fun a(name: String): ar {
         val stream = requireNotNull(com.corrodinggames.rts.gameFramework.e.a.k(name)) { "音乐资源不存在: $name" }
         val music = Gdx.audio.newMusic(StreamAudioFile(name, stream.use { it.readBytes() }))
