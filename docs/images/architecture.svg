@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="740" viewBox="0 0 1200 740" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-labelledby="title desc">
   <title id="title">libGDX 宿主的 UI 业务与引擎绘图架构</title>
-  <desc id="desc">桌面和 Android 宿主装配 Controller、UiHost 和平台 GameClient。UI 直接提交业务命令，Controller 经 UiHost.post 投递客户端订阅。原版引擎另经平台 renderer 使用 Core 图形适配；GameClient 不承担绘图。</desc>
+  <desc id="desc">桌面和 Android 宿主装配插件、Controller 与 UiHost。UI 向 PluginGameClient 提交命令，装饰层连接平台 GameClient 或选定 GameProtocol。Controller 读取初始快照并经 UiHost.post 投递订阅。legacy 路径的原版引擎另经平台 renderer 使用 Core 图形适配；GameClient 不承担绘图。</desc>
   <defs>
     <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="#7dd3cf"/></marker>
     <style>text{font-family:Microsoft YaHei,Segoe UI,sans-serif;fill:#f2f6fa}.h{font-size:21px}.s{font-size:16px;fill:#b1c3d3}.line{fill:none;stroke:#7dd3cf;stroke-width:2;marker-end:url(#arrow)}</style>
   </defs>
-  <rect width="1200" height="740" rx="18" fill="#101c29"/>
+  <rect width="1200" height="900" rx="18" fill="#101c29"/>
   <text x="40" y="48" font-size="28" font-weight="700">Rusted Warfare · libGDX 宿主架构</text>
   <rect x="40" y="85" width="1120" height="86" rx="12" fill="#1e3549" stroke="#547d98"/>
   <text x="62" y="119" class="h">Desktop / Lwjgl3Application　　Android / AndroidApplication</text>
@@ -18,20 +18,25 @@
   <path d="M240 305V360" class="line"/><text x="260" y="339" class="s">生命周期 / 快照 / 事件</text>
   <path d="M850 360V266H500" class="line"/><text x="620" y="246" class="s">subscribe → UiHost.post</text>
   <rect x="40" y="360" width="460" height="98" rx="12" fill="#1e3549" stroke="#547d98"/>
-  <text x="62" y="396" class="h">GameUi · Scene2D / RmlUi</text>
-  <text x="62" y="431" class="s">GameUiFactory 提供可替换界面</text>
+  <text x="62" y="396" class="h">GameUi · Classic / Scene2D / RmlUi</text>
+  <text x="62" y="431" class="s">插件注册界面；兼容 GameUiFactory</text>
   <path d="M500 410H660" class="line"/><text x="519" y="391" class="s">submit 命令</text>
   <rect x="660" y="360" width="500" height="98" rx="12" fill="#1e3549" stroke="#547d98"/>
-  <text x="682" y="396" class="h">DesktopGameClient / AndroidGameClient</text>
-  <text x="682" y="431" class="s">房间 / 连接 / 命令 / 快照</text>
-  <path d="M910 458V535" class="line"/><text x="930" y="502" class="s">串行提交业务操作</text>
-  <rect x="660" y="535" width="500" height="98" rx="12" fill="#1e3549" stroke="#547d98"/>
-  <text x="682" y="571" class="h">原版游戏引擎</text>
-  <text x="682" y="606" class="s">模拟 / 游戏状态 / 发起绘图调用</text>
-  <path d="M660 584H500" class="line"/><text x="540" y="564" class="s">绘图</text>
-  <rect x="40" y="535" width="460" height="98" rx="12" fill="#153e42" stroke="#7dd3cf"/>
-  <text x="62" y="571" class="h">平台 renderer → Core 图形适配</text>
-  <text x="62" y="606" class="s">GdxCanvas / GdxImage / GdxPaint → libGDX</text>
-  <text x="40" y="680" class="s">RmlUi 自有 JNI 绘制路径；原生库支持范围与构建步骤见构建文档。</text>
-  <text x="40" y="713" class="s">Desktop-LwJGL3 是独立的 Slick / libRocket 兼容模块，不在上方官方 libGDX 宿主路径中。</text>
+  <text x="682" y="396" class="h">PluginGameClient</text>
+  <text x="682" y="431" class="s">转发命令与事件 · 合并插件设置快照</text>
+  <path d="M910 458V510" class="line"/><text x="930" y="490" class="s">委托选定客户端</text>
+  <rect x="660" y="510" width="500" height="98" rx="12" fill="#1e3549" stroke="#547d98"/>
+  <text x="682" y="546" class="h">平台 GameClient / 可选 GameProtocol</text>
+  <text x="682" y="581" class="s">legacy 使用 Desktop / AndroidGameClient</text>
+  <path d="M910 608V660" class="line"/><text x="930" y="640" class="s">legacy 业务操作</text>
+  <rect x="660" y="660" width="500" height="98" rx="12" fill="#1e3549" stroke="#547d98"/>
+  <text x="682" y="696" class="h">原版游戏引擎</text>
+  <text x="682" y="731" class="s">模拟 / 游戏状态 / 发起绘图调用</text>
+  <path d="M660 709H500" class="line"/><text x="540" y="689" class="s">绘图</text>
+  <rect x="40" y="660" width="460" height="98" rx="12" fill="#153e42" stroke="#7dd3cf"/>
+  <text x="62" y="696" class="h">平台 renderer → Core 图形适配</text>
+  <text x="62" y="731" class="s">GdxCanvas / GdxImage / GdxPaint → libGDX</text>
+  <text x="40" y="812" class="s">协议选择：显式 rw.protocol → 插件首选 → legacy；自定义协议自行实现其业务路径。</text>
+  <text x="40" y="845" class="s">RmlUi 自有 JNI 绘制路径；原生库支持范围与构建步骤见构建文档。</text>
+  <text x="40" y="878" class="s">Desktop-LwJGL3 是独立的 Slick / libRocket 兼容模块，不在上方官方 libGDX 宿主路径中。</text>
 </svg>

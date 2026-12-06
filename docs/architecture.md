@@ -14,7 +14,7 @@
 | `Desktop-LwJGL3` | 保留旧桌面兼容路径的技术探索 |
 | `Java-Doc` | 使用 Dokka 聚合其余六个模块的 API 文档 |
 
-Framework 的 `API` 定义 `GameClient`、`GameUi`、`UiHost` 和 `GameUiController`。界面通过这些接口发送命令、读取快照并接收事件。平台客户端负责与原版引擎交互。
+Framework 的 `API` 定义 `GameClient`、`GameUi`、`UiHost` 和 `GameUiController`。宿主通过 `GdxPlugins` 将平台客户端或选定协议包装为 `PluginGameClient`，再交给 Controller 和 UI；装饰层转发命令与事件，并合并插件设置快照。Controller 读取初始快照，通过 `UiHost.post` 投递后续订阅；平台客户端负责与原版引擎交互。
 
 ## 一帧如何执行
 
