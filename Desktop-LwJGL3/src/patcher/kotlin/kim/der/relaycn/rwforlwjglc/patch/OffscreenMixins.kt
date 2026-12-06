@@ -9,6 +9,8 @@ import kim.der.relaycn.asm.api.annotation.Shadow
 import kim.der.relaycn.asm.data.AsmInfo
 import kim.der.relaycn.asm.transformer.AsmTransformer
 import kim.der.relaycn.asm.transformer.TargetClassContext
+import kim.der.relaycn.asm.utils.transformer.ClassFileSource
+import kim.der.relaycn.asm.utils.transformer.ClassHierarchy
 import kim.der.relaycn.rwforlwjglc.runtime.GeneratedTextureFactory
 import kim.der.relaycn.rwforlwjglc.runtime.TextureResources
 import org.lwjgl.opengl.GL
@@ -27,10 +29,11 @@ object OffscreenMixins : AsmTransformer() {
     override fun transform(className: String, classfileBuffer: ByteArray, loader: ClassLoader?): ByteArray {
         val mixin = mixins[className] ?: return classfileBuffer
         val (node, reader) = readClassWithReader(className, classfileBuffer)
-        check(TargetClassContext(className, node, AsmInfo(mixin, listOf(className))).applyAsm()) {
+        val hierarchy = ClassHierarchy(ClassFileSource.fromLoader(loader), node)
+        check(TargetClassContext(className, node, AsmInfo(mixin, listOf(className)), hierarchy).applyAsm()) {
             "Offscreen mixin ${mixin.simpleName} did not transform $className"
         }
-        return writeClass(node, loader, reader)
+        return writeClass(node, hierarchy, reader)
     }
 }
 

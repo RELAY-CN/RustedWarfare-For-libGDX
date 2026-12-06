@@ -77,6 +77,8 @@ linux-x64/           Linux x64 的游戏原生库
 
 `OffscreenMixins` 在原版类上局部应用注解，再交给 `LegacyBindings` 做 LWJGL 2→3 类型映射。
 它不写共享 `AsmRegistry`，与 Framework 的通用补丁、菜单补丁保持原有执行顺序。
+类型验证和写帧共用 `ClassHierarchy(ClassFileSource.fromLoader(loader), node)`，其中 loader 来自补丁入口。
+当前源码需要按上文本地联调顺序发布新版 ASM-Framework 和 Framework-Api；旧版 TargetClassContext 构造器不适用。
 
 | 原版行为 | 补丁实现 |
 | --- | --- |
