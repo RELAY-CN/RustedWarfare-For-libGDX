@@ -1,20 +1,27 @@
 package kim.der.relaycn.rwforlwjglc.patch
 
 import kim.der.relaycn.asm.api.annotation.AsmDelete
+import kim.der.relaycn.asm.api.annotation.AsmInject
 import kim.der.relaycn.asm.api.annotation.AsmMixin
+import kim.der.relaycn.asm.api.annotation.InjectionPoint
 import kim.der.relaycn.asm.api.annotation.Overwrite
+import kim.der.relaycn.asm.api.annotation.Shadow
 import kim.der.relaycn.asm.data.AsmInfo
 import kim.der.relaycn.asm.transformer.AsmTransformer
 import kim.der.relaycn.asm.transformer.TargetClassContext
 import kim.der.relaycn.rwforlwjglc.runtime.GeneratedTextureFactory
+import kim.der.relaycn.rwforlwjglc.runtime.TextureResources
 import org.lwjgl.opengl.GL
+import org.newdawn.slick.opengl.Texture
 
 /** 局部应用桌面资源补丁，不向共享 AsmRegistry 注册后端专用行为。 */
 object OffscreenMixins : AsmTransformer() {
     private val mixins = listOf(
         GeneratedTextureFactory::class.java,
+        TextureResources::class.java,
         GraphicsFactoryMixin::class.java,
         TextureFinalizerMixin::class.java,
+        SafeBlockMixin::class.java,
     ).associateBy { it.getAnnotation(AsmMixin::class.java).value }
 
     override fun transform(className: String, classfileBuffer: ByteArray, loader: ClassLoader?): ByteArray {
@@ -42,4 +49,15 @@ object TextureFinalizerMixin {
     /** GL 资源由渲染线程回收，禁止原版 Finalizer 线程再次释放。 */
     @JvmStatic @AsmDelete("finalize()V")
     fun removeFinalizer() = Unit
+}
+
+/** 固定 Slick 1.15 的第二个 RETURN 位于恢复绑定和 inSafe=false 之后；第一个是早退。 */
+@AsmMixin("org/newdawn/slick/opengl/SlickCallable")
+object SafeBlockMixin {
+    @JvmField @Shadow var lastUsed: Texture? = null
+
+    @JvmStatic
+    @AsmInject(method = "leaveSafeBlock()V", target = InjectionPoint.RETURN,
+        inline = true, ordinal = 1, require = 1, allow = 1)
+    fun clearRestoredTexture() { lastUsed = null }
 }

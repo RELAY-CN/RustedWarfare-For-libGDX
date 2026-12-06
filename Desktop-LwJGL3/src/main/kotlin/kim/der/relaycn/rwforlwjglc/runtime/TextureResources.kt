@@ -1,5 +1,12 @@
 package kim.der.relaycn.rwforlwjglc.runtime
 
+import kim.der.relaycn.asm.api.annotation.AsmInject
+import kim.der.relaycn.asm.api.annotation.AsmMixin
+import kim.der.relaycn.asm.api.annotation.At
+import kim.der.relaycn.asm.api.annotation.FieldValue
+import kim.der.relaycn.asm.api.annotation.InjectionPoint
+import kim.der.relaycn.asm.api.annotation.Shift
+import kim.der.relaycn.asm.api.annotation.This
 import org.lwjgl.glfw.GLFW
 import org.lwjgl.opengl.EXTFramebufferObject
 import org.lwjgl.opengl.GL11
@@ -10,6 +17,7 @@ import java.lang.ref.ReferenceQueue
 import java.util.WeakHashMap
 
 /** 显式释放和 GC 都在这里排队，由渲染线程销毁 GL 对象和离屏窗口。 */
+@AsmMixin("org/newdawn/slick/opengl/pbuffer/FBOGraphics")
 object TextureResources {
     private enum class Kind { TEXTURE, FRAMEBUFFER, WINDOW }
     private val pending = ReferenceQueue<Any>()
@@ -36,8 +44,13 @@ object TextureResources {
     @JvmStatic
     fun track(target: Any) = register(target, Kind.TEXTURE, (target as TextureImpl).textureID.toLong())
 
+    /** 分配后立即登记；后续纹理创建或附件检查抛异常时，已分配的 FBO 仍能回收。 */
     @JvmStatic
-    fun trackFramebuffer(target: Any, id: Int) = register(target, Kind.FRAMEBUFFER, id.toLong())
+    @AsmInject(method = "init()V", target = InjectionPoint.FIELD_ASSIGN,
+        at = At(target = "org/newdawn/slick/opengl/pbuffer/FBOGraphics.FBO:I", shift = Shift.AFTER),
+        require = 1, allow = 1)
+    fun trackFramebuffer(@This target: Any, @FieldValue("FBO") id: Int) =
+        register(target, Kind.FRAMEBUFFER, id.toLong())
     fun trackWindow(target: Any, handle: Long) = register(target, Kind.WINDOW, handle)
 
     @JvmStatic

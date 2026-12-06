@@ -81,19 +81,23 @@ linux-x64/           Linux x64 的游戏原生库
 | 原版行为 | 补丁实现 |
 | --- | --- |
 | `InternalTextureLoader.getTexture(ImageData,int)` 创建纹理 | `GeneratedTextureFactory` 用 `@Redirect(NEW)` 创建可持有离屏上下文的 `GeneratedTexture`；要求恰好一次匹配 |
-| `SlickCallable.leaveSafeBlock()` 保留上一纹理 | `OffscreenBindings` 在恢复绑定后唯一的 `inSafe=false` 写点清空 `lastUsed`；早退不改 |
+| `SlickCallable.leaveSafeBlock()` 保留上一纹理 | `SafeBlockMixin` 用 `@Shadow` 与 inline RETURN 的 `ordinal=1` 清空 `lastUsed`；第一个 RETURN 的早退不改 |
+| `FBOGraphics.init()` 分配 FBO | 现有 `TextureResources.trackFramebuffer` 用 `@This` + `@FieldValue("FBO")` 在字段赋值后立即登记，早于可能抛错的纹理创建和附件检查 |
 | `GraphicsFactory` 缓存旧上下文 | `@Overwrite` 改为读取当前 `GL.getCapabilities()`，`@AsmDelete` 删除失效缓存字段 |
 | 游戏纹理类在 Finalizer 线程释放 GL | `@AsmDelete("finalize()V")` 删除释放入口，继续由渲染线程回收 |
 
-Mixin 使用 Kotlin `object`，静态 handler 标注 `@JvmStatic`。只有 NEW handler 保留运行期调用，
+Mixin 使用 Kotlin `object`，静态 handler 标注 `@JvmStatic`。NEW handler 和 FBO 登记保留运行期调用，
 因此放在 `src/main` 随包发布；其余复制体和删除声明放在 `src/patcher`。
 补丁工具的编译 classpath 包含原版 Slick，运行包仍由 `bundled` 和 `main.output` 组装。
 
-固定的远端 ASM-Framework 版本尚不支持 inline RETURN 的 ordinal 筛选，
-因此纹理恢复使用唯一字段写点定位，并要求恰好一次匹配。更新框架前不可换成按返回序号内联的注解。
+该迁移要求 ASM-Framework `bee5ac1` 的 inline RETURN ordinal 筛选及 `64173f7` 的字段值绑定，
+当前按上文发布本地框架并用 `-PframeworkLocal` 构建。固定的远端旧依赖尚不支持此语义。
+`require=1, allow=1` 校验选中点的数量；`verifySystemBytecode` 另外核对真实 JAR 的两个 RETURN、
+唯一 `inSafe=false` 写点与其后的 `lastUsed=null`，以及 FBO 赋值后立即传递 `this` 和新句柄的登记调用；
+`nativeSmoke` 检查运行行为。
 
-`OffscreenBindings` 保留 FBO 分配后的即时登记与销毁替换：它要同时读取私有 FBO 字段和外围 `this`，
-且登记必须先于可能抛异常的附件检查，当前专用 Redirect 无法直接表达这个绑定。
+`OffscreenBindings` 只保留 FBO 销毁替换：静态 `glDeleteFramebuffersEXT(IntBuffer)` 要改为
+`TextureResources.retire(this)`，当前专用 Redirect 无法绑定外围 `this`，普通 INVOKE REPLACE 也不支持显式绑定。
 `LegacyBindings` 的类型、描述符和调用操作码联动继续使用 `ClassRemapper`。
 
 ```bash
