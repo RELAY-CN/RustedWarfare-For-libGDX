@@ -4,7 +4,7 @@
 
 ## 环境与框架依赖
 
-构建使用 JDK 25 和 Gradle 9.2.1。`Desktop` 的编译目标为 Java 17，`Core`、`Android` 和 `RmlUi` 为 Java 8。依赖包括 libGDX 1.13.1，以及 Framework 的 `API`、`API-Desktop-Hook`、`API-Desktop-Tools`、`API-Mobile-Hook`。
+构建使用 JDK 25、Gradle 9.2.1 和 Kotlin DSL。`buildSrc` 统一 Framework 与 libGDX 依赖版本，各模块在自己的 `build.gradle.kts` 中定义构建任务。`Desktop` 的编译目标为 Java 17，`Core`、`Android` 和 `RmlUi` 为 Java 8。依赖包括 libGDX 1.13.1，以及 Framework 的 `API`、`API-Desktop-Hook`、`API-Desktop-Tools`、`API-Mobile-Hook`。
 
 以下示例使用 Maven Local。先在 ASM-Framework 仓库运行 `gradle publishToMavenLocal -PreleaseVersion=local -PunsignedLocal`，再在 Framework-Api 仓库运行以下命令。
 
@@ -12,7 +12,7 @@
 gradle build publishToMavenLocal -PasmLocal
 ```
 
-在本仓库使用 `-PframeworkLocal` 读取本地发布包。省略该参数时，从 JitPack 解析根 `build.gradle` 固定的 Framework 修订。
+在本仓库使用 `-PframeworkLocal` 读取本地发布包。省略该参数时，从 JitPack 解析`buildSrc/src/main/kotlin/BuildDependencies.kt` 固定的 Framework 修订。
 
 ## Desktop
 
@@ -47,7 +47,7 @@ gradle :RmlUi:buildNative
 java -Drw.ui=rmlui -Drw.rmlui.library=/absolute/path/librw_rmlui.so -jar game-lib.jar
 ```
 
-`rw.rmlui.library` 指定动态库的绝对路径，省略时通过 `System.loadLibrary("rw_rmlui")` 查找。Linux x86 和 x86-64 的 JNI 库均已编译。原生构建任务为 `:RmlUi:buildNative`。[Gradle 声明](../RmlUi/build.gradle) · [CMake 配置](../RmlUi/Native/CMakeLists.txt)
+`rw.rmlui.library` 指定动态库的绝对路径，省略时通过 `System.loadLibrary("rw_rmlui")` 查找。Linux x86 和 x86-64 的 JNI 库均已编译。原生构建任务为 `:RmlUi:buildNative`。[Gradle 声明](../RmlUi/build.gradle.kts) · [CMake 配置](../RmlUi/Native/CMakeLists.txt)
 
 桌面原生任务使用 PATH 中的 CMake，支持 `-PrmluiSourceDir=<源码目录>` 和以分号分隔的 `-PnativeCmakeArgs=<CMake参数>`。Linux x86 JNI 库需要 32 位 JVM 和对应后端依赖，当前桌面发行包使用 x86-64 后端。
 
@@ -90,6 +90,18 @@ gradle :Android:bundleDebug -PframeworkLocal "-PoriginalAndroidJar=/games/androi
 
 调试密钥写入 `Android/build/signing/`。后续覆盖安装同包名的调试版本时需沿用这把密钥。
 
+## GitHub Actions
+
+根目录的 [libgdx.yml](../.github/workflows/libgdx.yml) 在每次 push 时分别构建 Windows x64 和 Linux x64。
+它使用固定的远端 Framework，运行桌面生命周期检查，生成游戏 JAR 与对应平台的 RmlUi JNI 库，分别提供下载。
+游戏 JAR 需要 Java 17 或更新版本及原版素材；默认 Classic UI 不依赖额外的 RmlUi JNI 库。
+选择 RmlUi 时，将下载的 `rw_rmlui.dll` 或 `librw_rmlui.so` 路径传给 `rw.rmlui.library`。
+
+Android 可在手动运行 **libGDX** 工作流时勾选 `build_android`。先设置仓库 secret `RW_ANDROID_INPUTS_URL`，
+指向根目录包含 `original.apk` 和 `original.jar` 的 ZIP；两者必须是同一份 1.15-ZX APK 及其转换 JAR。
+缺少输入会明确失败。工作流安装 SDK 35、NDK r28c 和 Ninja，运行 Android 检查并生成含四种 ABI 的 APK。
+每次运行生成独立的调试签名；不同运行的 APK 不能直接覆盖安装，需先卸载旧包，卸载会清除其应用数据。
+
 ## 运行检查
 
-Linux x86-64 桌面已从 RmlUi 中文菜单进入 *Bridges Over Lava*。Android 9 x86-64 模拟器已从 Scene2D 菜单进入 *1v3 Island*，按返回键暂停后可选择 Continue 回到同一局。跨平台联机和 Android 实体设备仍待实测。[运行画面](../README.md#运行画面)
+Linux x86-64 桌面已从 RmlUi 中文菜单进入 *Bridges Over Lava*。Android 9 x86-64 模拟器已从 Classic UI 菜单进入 *1v3 Island*，按返回键暂停后可选择 Continue 回到同一局。跨平台联机和 Android 实体设备仍待实测。[运行画面](../README.md#运行画面)

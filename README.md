@@ -8,7 +8,7 @@ Linux x86-64 桌面已从 RmlUi 中文菜单进入单人地图 *Bridges Over Lav
 
 ![Linux 桌面的 Bridges Over Lava 单人对局，可见工程车、建造栏和小地图](docs/images/linux-bridges-over-lava.png)
 
-Android 9 x86-64 模拟器已从 Scene2D 菜单进入单人地图 *1v3 Island*，并验证了返回键暂停和继续对局。安装包名为 `com.corrodinggames.rts.relaycn.libgdx`。
+Android 9 x86-64 模拟器已从 Classic UI 菜单进入单人地图 *1v3 Island*，并验证了返回键暂停和继续对局。安装包名为 `com.corrodinggames.rts.relaycn.libgdx`。
 
 ![Android 9 上的 1v3 Island 单人对局和工程车建造栏](docs/images/android-1v3-island.png)
 

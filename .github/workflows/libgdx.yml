@@ -1,0 +1,96 @@
+name: libGDX
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      build_android:
+        description: Build the Android APK using RW_ANDROID_INPUTS_URL
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win-x64
+            native: RmlUi/build/native/Release/rw_rmlui.dll
+          - os: ubuntu-24.04
+            target: linux-x64
+            native: RmlUi/build/native/librw_rmlui.so
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+      - name: Install Linux native dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfreetype6-dev
+      - name: Build and check desktop
+        shell: bash
+        run: |
+          gradle :Desktop:check :Desktop:bundleGame :RmlUi:buildNative \
+            "-PoriginalDir=$GITHUB_WORKSPACE/Desktop-LwJGL3/libs/1.15" --stacktrace
+          mv Desktop/build/dist/game-lib.jar "Desktop/build/dist/game-lib_${{ matrix.target }}.jar"
+      - name: Upload desktop game
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: Desktop/build/dist/game-lib_${{ matrix.target }}.jar
+          archive: false
+          if-no-files-found: error
+      - name: Upload RmlUi native library
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: ${{ matrix.native }}
+          archive: false
+          if-no-files-found: error
+
+  android:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+      - name: Prepare original Android inputs
+        env:
+          INPUTS_URL: ${{ secrets.RW_ANDROID_INPUTS_URL }}
+        run: |
+          test -n "$INPUTS_URL" || { echo '::error::Set RW_ANDROID_INPUTS_URL to the Android input ZIP URL'; exit 1; }
+          curl --fail --location --silent --show-error --retry 2 "$INPUTS_URL" -o "$RUNNER_TEMP/android-inputs.zip"
+          unzip -q "$RUNNER_TEMP/android-inputs.zip" -d "$RUNNER_TEMP/android-inputs"
+          test -f "$RUNNER_TEMP/android-inputs/original.apk"
+          test -f "$RUNNER_TEMP/android-inputs/original.jar"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android native tools
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build and check Android
+        run: |
+          gradle :Android:check :Android:bundleDebug \
+            "-PoriginalApk=$RUNNER_TEMP/android-inputs/original.apk" \
+            "-PoriginalAndroidJar=$RUNNER_TEMP/android-inputs/original.jar" \
+            "-PandroidNdk=$ANDROID_HOME/ndk/28.2.13676358" --stacktrace
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: Android/build/outputs/rusted-warfare-libgdx-debug.apk
+          archive: false
+          if-no-files-found: error

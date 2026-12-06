@@ -2,11 +2,11 @@
 
 ## 构建输入
 
-框架的 `API-Desktop-Hook` 和 `API-Desktop-Tools` 默认从 JitPack 获取，修订统一固定在 libGDX 根目录的 `build.gradle`。本地联调时，在 ASM-Framework 运行 `gradle publishToMavenLocal -PreleaseVersion=local -PunsignedLocal`，在 Framework-Api 运行 `gradle publishToMavenLocal -PasmLocal`，再在本项目的命令中加上 `-PframeworkLocal`。
+框架的 `API-Desktop-Hook` 和 `API-Desktop-Tools` 默认从 JitPack 获取，修订统一固定在 `buildSrc/src/main/kotlin/BuildDependencies.kt`。本地联调时，在 ASM-Framework 运行 `gradle publishToMavenLocal -PreleaseVersion=local -PunsignedLocal`，在 Framework-Api 运行 `gradle publishToMavenLocal -PasmLocal`，再在本项目的命令中加上 `-PframeworkLocal`。
 
-`Desktop-LwJGL3` 是 libGDX 仓库中的技术探索模块。以下命令均从 libGDX 仓库根目录执行，通过 `:Desktop-LwJGL3:` 选择任务；模块没有独立的 `settings.gradle`、Gradle 缓存或 CI 配置。
+`Desktop-LwJGL3` 是 libGDX 仓库中的技术探索模块。以下命令均从 libGDX 仓库根目录执行，通过 `:Desktop-LwJGL3:` 选择任务；模块没有独立的 `settings.gradle.kts`、Gradle 缓存或 CI 配置。
 
-使用 JDK 25 和 Gradle 9.2.1 或更高版本。当前注解迁移需先按上文发布本地框架，然后运行 `gradle :Desktop-LwJGL3:build -PframeworkLocal`。Gradle 从 `Desktop-LwJGL3/libs/1.15/` 读取原版 `game-lib.jar` 和 `libs/*.jar`，从 `Desktop-LwJGL3/libs/natives/<平台-架构>/` 读取对应的 Rocket、Steam 和配套原生库。LWJGL 3 和编译工具从 Maven 下载。
+使用 JDK 25 和 Gradle 9.2.1 或更高版本，运行 `gradle :Desktop-LwJGL3:build`。Gradle 从 `Desktop-LwJGL3/libs/1.15/` 读取原版 `game-lib.jar` 和 `libs/*.jar`，从 `Desktop-LwJGL3/libs/natives/<平台-架构>/` 读取对应的 Rocket、Steam 和配套原生库。LWJGL 3 和编译工具从 Maven 下载。
 
 也可以用 `-PoriginalDir=D:/Games/Rusted Warfare` 指定完整的 1.15 原版目录。这时默认从该目录读取 JAR 和原生库，跨平台构建可用 `-PnativeDirLinuxX64` 等参数指定另一套原生库。运行游戏仍需原版素材。
 
@@ -47,9 +47,6 @@ gradle :Desktop-LwJGL3:buildAll -PframeworkLocal
 
 工作流默认在 Windows runner 上执行 `gradle :Desktop-LwJGL3:build`，编译启动器、适配层和补丁，运行测试并检查字节码和原生方法绑定。两个 JAR 分别上传为 **Artifacts**；缺少任一预期 JAR 会使构建失败。
 
-当前离屏注解迁移依赖尚未发布的 inline RETURN ordinal 修复；默认 CI 的远端框架固定版本尚未更新，
-因此本轮本地验证不代表上述 CI 已可用。发布框架并更新根项目固定版本后，才能恢复不带 `-PframeworkLocal` 的构建。
-
 | Actions 下载文件 | 对应的本地构建文件 |
 | --- | --- |
 | `game-lib-runtime_win-x64.jar` | `Desktop-LwJGL3/build/dist/game-lib.jar` |
@@ -81,20 +78,19 @@ linux-x64/           Linux x64 的游戏原生库
 `OffscreenMixins` 在原版类上局部应用注解，再交给 `LegacyBindings` 做 LWJGL 2→3 类型映射。
 它不写共享 `AsmRegistry`，与 Framework 的通用补丁、菜单补丁保持原有执行顺序。
 
-| 原版行为 | 注解实现 |
+| 原版行为 | 补丁实现 |
 | --- | --- |
 | `InternalTextureLoader.getTexture(ImageData,int)` 创建纹理 | `GeneratedTextureFactory` 用 `@Redirect(NEW)` 创建可持有离屏上下文的 `GeneratedTexture`；要求恰好一次匹配 |
-| `SlickCallable.leaveSafeBlock()` 保留上一纹理 | `@AsmInject(RETURN, ordinal=1, inline=true)` 在恢复绑定后的第二个返回点清空 `@Shadow lastUsed`；第一个早退不改 |
+| `SlickCallable.leaveSafeBlock()` 保留上一纹理 | `OffscreenBindings` 在恢复绑定后唯一的 `inSafe=false` 写点清空 `lastUsed`；早退不改 |
 | `GraphicsFactory` 缓存旧上下文 | `@Overwrite` 改为读取当前 `GL.getCapabilities()`，`@AsmDelete` 删除失效缓存字段 |
 | 游戏纹理类在 Finalizer 线程释放 GL | `@AsmDelete("finalize()V")` 删除释放入口，继续由渲染线程回收 |
 
-Mixin 使用 Kotlin `object`，静态 handler 标注 `@JvmStatic`。`@JvmField @field:Shadow` 生成直接静态字段写入，
-字段类型使用原版 `Texture?`，不会把 Kotlin getter/setter 当成目标字段。`inline=true` 是框架复制字节码的选项，
-不需要 Kotlin `inline fun`。只有 NEW handler 保留运行期调用，因此放在 `src/main` 随包发布；
-其余复制体和删除声明放在 `src/patcher`。补丁工具的编译 classpath 包含原版 Slick，运行包仍由 `bundled` 和 `main.output` 组装。
+Mixin 使用 Kotlin `object`，静态 handler 标注 `@JvmStatic`。只有 NEW handler 保留运行期调用，
+因此放在 `src/main` 随包发布；其余复制体和删除声明放在 `src/patcher`。
+补丁工具的编译 classpath 包含原版 Slick，运行包仍由 `bundled` 和 `main.output` 组装。
 
-此迁移需要支持 **inline RETURN ordinal** 的 ASM-Framework。依赖尚未发布时，按本页开头先发布两个框架的本地版本，
-然后使用 `-PframeworkLocal`；默认远端固定版本需在框架发布后更新，不能省略该本地开关。
+固定的远端 ASM-Framework 版本尚不支持 inline RETURN 的 ordinal 筛选，
+因此纹理恢复使用唯一字段写点定位，并要求恰好一次匹配。更新框架前不可换成按返回序号内联的注解。
 
 `OffscreenBindings` 保留 FBO 分配后的即时登记与销毁替换：它要同时读取私有 FBO 字段和外围 `this`，
 且登记必须先于可能抛异常的附件检查，当前专用 Redirect 无法直接表达这个绑定。

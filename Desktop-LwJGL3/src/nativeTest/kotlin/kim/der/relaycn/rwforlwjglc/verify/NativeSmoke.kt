@@ -145,7 +145,7 @@ object NativeSmoke {
             // 早退必须保持字段；正常离开必须先恢复绑定，再释放缓存强引用。
             lastUsed.set(null, texture)
             SlickCallable.leaveSafeBlock()
-            check(lastUsed.get(null) === texture) { "Inline cleanup incorrectly changed the early return" }
+            check(lastUsed.get(null) === texture) { "Texture cleanup incorrectly changed the early return" }
             texture.bind()
             SlickCallable.enterSafeBlock()
             check(lastUsed.get(null) === texture)
@@ -157,7 +157,7 @@ object NativeSmoke {
             texture.release()
             TextureResources.drain()
         }
-        println("Inline RETURN: early return, binding restore and Shadow cleanup passed")
+        println("Safe block: early return, binding restore and texture cleanup passed")
     }
 
     private fun checkWindowSize(width: Int, height: Int) {
