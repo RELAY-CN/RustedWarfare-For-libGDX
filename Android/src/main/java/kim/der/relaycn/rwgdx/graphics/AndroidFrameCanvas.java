@@ -1,7 +1,7 @@
 package kim.der.relaycn.rwgdx.graphics;
 
 import android.graphics.*;
-import com.corrodinggames.rts.zx.gameFramework.m.*;
+import com.corrodinggames.rts.gameFramework.m.*;
 import java.util.concurrent.locks.Lock;
 
 /** 借用画布与 fi 共享同一 libGDX 状态栈；未使用的 Android 录制 API 明确拒绝。 */

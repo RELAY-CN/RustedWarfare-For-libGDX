@@ -6,9 +6,9 @@ import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.RectF
 import com.badlogic.gdx.graphics.glutils.ShaderProgram
-import com.corrodinggames.rts.zx.`R$drawable` as Drawable
-import com.corrodinggames.rts.zx.gameFramework.k as GameEngine
-import com.corrodinggames.rts.zx.gameFramework.m.*
+import com.corrodinggames.rts.`R$drawable` as Drawable
+import com.corrodinggames.rts.gameFramework.k as GameEngine
+import com.corrodinggames.rts.gameFramework.m.*
 import kim.der.relaycn.rwgdx.host.AndroidEngineRenderer
 import java.io.InputStream
 import java.util.IdentityHashMap

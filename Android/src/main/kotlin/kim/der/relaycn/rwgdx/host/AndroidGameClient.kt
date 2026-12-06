@@ -2,12 +2,12 @@ package kim.der.relaycn.rwgdx.host
 
 import android.app.Activity
 import com.badlogic.gdx.Gdx
-import com.corrodinggames.rts.zx.appFramework.LevelSelectActivity
-import com.corrodinggames.rts.zx.appFramework.MultiplayerBattleroomActivity
-import com.corrodinggames.rts.zx.game.p as Player
-import com.corrodinggames.rts.zx.gameFramework.k
-import com.corrodinggames.rts.zx.gameFramework.j.ae
-import com.corrodinggames.rts.zx.gameFramework.j.at
+import com.corrodinggames.rts.appFramework.LevelSelectActivity
+import com.corrodinggames.rts.appFramework.MultiplayerBattleroomActivity
+import com.corrodinggames.rts.game.p as Player
+import com.corrodinggames.rts.gameFramework.k
+import com.corrodinggames.rts.gameFramework.j.ae
+import com.corrodinggames.rts.gameFramework.j.at
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwframework.plugin.GameSettings
 import kim.der.relaycn.rwframework.plugin.SettingsTransaction

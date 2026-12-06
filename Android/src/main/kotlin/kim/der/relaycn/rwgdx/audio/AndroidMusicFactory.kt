@@ -4,11 +4,11 @@ import android.content.Context
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.audio.Music
 import com.badlogic.gdx.files.FileHandle
-import com.corrodinggames.rts.zx.gameFramework.ax
-import com.corrodinggames.rts.zx.gameFramework.bf
-import com.corrodinggames.rts.zx.gameFramework.bg
-import com.corrodinggames.rts.zx.gameFramework.bh
-import com.corrodinggames.rts.zx.gameFramework.e.a as GameFiles
+import com.corrodinggames.rts.gameFramework.ax
+import com.corrodinggames.rts.gameFramework.bf
+import com.corrodinggames.rts.gameFramework.bg
+import com.corrodinggames.rts.gameFramework.bh
+import com.corrodinggames.rts.gameFramework.e.a as GameFiles
 
 class AndroidMusicFactory(context: Context) : bf(), AutoCloseable {
     private val files = AndroidAudioFiles(context)

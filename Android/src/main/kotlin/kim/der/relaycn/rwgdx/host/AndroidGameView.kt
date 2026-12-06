@@ -1,18 +1,16 @@
 package kim.der.relaycn.rwgdx.host
 
-import com.corrodinggames.rts.zx.appFramework.InGameActivity
-import com.corrodinggames.rts.zx.appFramework.ab
-import com.corrodinggames.rts.zx.appFramework.en
-import com.corrodinggames.rts.zx.appFramework.ep
-import com.corrodinggames.rts.zx.gameFramework.m.a
-import com.corrodinggames.rts.zx.gameFramework.m.l
+import com.corrodinggames.rts.appFramework.InGameActivity
+import com.corrodinggames.rts.appFramework.ac
+import com.corrodinggames.rts.appFramework.eq
+import com.corrodinggames.rts.gameFramework.m.a
+import com.corrodinggames.rts.gameFramework.m.l
 
 /** 仅提供引擎状态与触摸快照；不创建 Android View 或第二个绘制线程。 */
-class AndroidGameView(private val resize: () -> Unit, private val canvas: () -> l) : ab {
-    private val touch = ep()
+class AndroidGameView(private val resize: () -> Unit, private val canvas: () -> l) : ac {
+    private val touch = eq()
     private val pointers = linkedMapOf<Int, Pair<Float, Float>>()
     private val sync = Any()
-    private val pointerIds = en::class.java.getMethod("a")
     private var paused = false
     private var surface = true
     private var acquiredCanvas: l? = null
@@ -33,11 +31,9 @@ class AndroidGameView(private val resize: () -> Unit, private val canvas: () -> 
         val first = pointers.values.firstOrNull()
         touch.a(first?.first ?: touch.b[0], first?.second ?: touch.c[0], first != null)
         touch.a = pointers.size
-        val ids = pointerIds.invoke(null) as IntArray
         pointers.entries.forEachIndexed { index, entry ->
             touch.b[index] = entry.value.first
             touch.c[index] = entry.value.second
-            ids[index] = entry.key
         }
         if (pointers.isNotEmpty()) { touch.q = pointers.size; touch.p = true }
     }

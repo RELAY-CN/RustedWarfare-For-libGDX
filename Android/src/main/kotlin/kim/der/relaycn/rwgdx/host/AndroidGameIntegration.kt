@@ -1,6 +1,6 @@
 package kim.der.relaycn.rwgdx.host
 
-import com.corrodinggames.rts.zx.gameFramework.k
+import com.corrodinggames.rts.gameFramework.k
 import kim.der.relaycn.rwframework.ui.UiHost
 
 interface AndroidGameIntegration {

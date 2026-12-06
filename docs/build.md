@@ -61,7 +61,7 @@ adb shell am start -n com.corrodinggames.rts.relaycn.libgdx/kim.der.relaycn.rwgd
 
 ## Android
 
-Android 构建使用 1.15-ZX 原版 APK、从该 APK 提取并转换的游戏类 JAR、Android SDK Platform 35 和 Build Tools 35.0.0。APK 用于资源处理和组包，游戏类 JAR 提供编译接口。完整打包还需要 NDK r28c、CMake 3.24 或更高版本和 Ninja，以构建四种 ABI 的 RmlUi JNI 库。
+Android 构建使用 1.15 原版 APK、从该 APK 提取并转换的游戏类 JAR、Android SDK Platform 35 和 Build Tools 35.0.0。APK 用于资源处理和组包，游戏类 JAR 提供编译接口。完整打包还需要 NDK r28c、CMake 3.24 或更高版本和 Ninja，以构建四种 ABI 的 RmlUi JNI 库。
 
 | 参数 | 用途 |
 | --- | --- |
@@ -86,7 +86,7 @@ gradle :Core:compileKotlin :Android:classes -PframeworkLocal "-PoriginalAndroidJ
 gradle :Android:bundleDebug -PframeworkLocal "-PoriginalAndroidJar=/games/android-1.15.jar" "-PoriginalApk=/games/RustedWarfare-1.15.apk" "-PandroidSdk=/opt/android-sdk" "-PandroidNdk=/opt/android-ndk-r28c"
 ```
 
-`RwGdxActivity` 通过 `DefaultAndroidGameIntegration` 创建渲染器和游戏客户端。打包任务合并 DEX、插件和 UI 工厂注册，以及 `armeabi-v7a`、`arm64-v8a`、`x86`、`x86_64` 的 libGDX 与 RmlUi 动态库，随后执行对齐与调试签名。APK 包名为 `com.corrodinggames.rts.relaycn.libgdx`，可以与原版 1.15-ZX 同时安装。
+`RwGdxActivity` 通过 `DefaultAndroidGameIntegration` 创建渲染器和游戏客户端。打包任务合并 DEX、插件和 UI 工厂注册，以及 `armeabi-v7a`、`arm64-v8a`、`x86`、`x86_64` 的 libGDX 与 RmlUi 动态库，随后执行对齐与调试签名。APK 包名为 `com.corrodinggames.rts.relaycn.libgdx`，可以与原版 1.15 同时安装。
 
 调试密钥写入 `Android/build/signing/`。后续覆盖安装同包名的调试版本时需沿用这把密钥。
 
@@ -98,7 +98,7 @@ gradle :Android:bundleDebug -PframeworkLocal "-PoriginalAndroidJar=/games/androi
 选择 RmlUi 时，将下载的 `rw_rmlui.dll` 或 `librw_rmlui.so` 路径传给 `rw.rmlui.library`。
 
 Android 可在手动运行 **libGDX** 工作流时勾选 `build_android`。先设置仓库 secret `RW_ANDROID_INPUTS_URL`，
-指向根目录包含 `original.apk` 和 `original.jar` 的 ZIP；两者必须是同一份 1.15-ZX APK 及其转换 JAR。
+指向根目录包含 `original.apk` 和 `original.jar` 的 ZIP；两者必须是同一份 1.15 APK 及其转换 JAR。
 缺少输入会明确失败。工作流安装 SDK 35、NDK r28c 和 Ninja，运行 Android 检查并生成含四种 ABI 的 APK。
 每次运行生成独立的调试签名；不同运行的 APK 不能直接覆盖安装，需先卸载旧包，卸载会清除其应用数据。
 

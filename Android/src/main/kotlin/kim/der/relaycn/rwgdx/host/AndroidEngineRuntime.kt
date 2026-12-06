@@ -2,7 +2,7 @@ package kim.der.relaycn.rwgdx.host
 
 import android.content.Context
 import com.badlogic.gdx.Gdx
-import com.corrodinggames.rts.zx.gameFramework.k
+import com.corrodinggames.rts.gameFramework.k
 import kim.der.relaycn.rwgdx.audio.AndroidMusicFactory
 import kim.der.relaycn.rwgdx.audio.AndroidSoundFactory
 import kim.der.relaycn.rwgdx.plugin.HostResources
@@ -19,8 +19,8 @@ class AndroidEngineRuntime private constructor(context: Context, val renderer: A
             // 唯一帧驱动来自 libGDX，不允许原版另建游戏线程。
             k.aT = true
             k.be = renderer.renderer
-            com.corrodinggames.rts.zx.gameFramework.a.e.c = sounds
-            com.corrodinggames.rts.zx.gameFramework.ax.a = music
+            com.corrodinggames.rts.gameFramework.a.e.c = sounds
+            com.corrodinggames.rts.gameFramework.ax.a = music
             engine = k.c(context)
         } catch (failure: Throwable) {
             try { HostResources.close({ music.close() }, { sounds.close() }, { renderer.close() }) }

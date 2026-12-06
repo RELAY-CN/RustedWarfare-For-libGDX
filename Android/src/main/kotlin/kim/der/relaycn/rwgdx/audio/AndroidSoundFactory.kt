@@ -4,9 +4,9 @@ import android.content.Context
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.audio.Sound
 import com.badlogic.gdx.files.FileHandle
-import com.corrodinggames.rts.zx.gameFramework.a.h
-import com.corrodinggames.rts.zx.gameFramework.a.i
-import com.corrodinggames.rts.zx.gameFramework.utility.o
+import com.corrodinggames.rts.gameFramework.a.h
+import com.corrodinggames.rts.gameFramework.a.i
+import com.corrodinggames.rts.gameFramework.utility.o
 
 class AndroidSoundFactory(private val context: Context) : h(), AutoCloseable {
     private val files = AndroidAudioFiles(context)

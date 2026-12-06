@@ -1,7 +1,7 @@
 package kim.der.relaycn.rwgdx.graphics
 
 import android.graphics.Bitmap
-import com.corrodinggames.rts.zx.gameFramework.m.e
+import com.corrodinggames.rts.gameFramework.m.e
 
 /** 保留原版公开像素缓冲 j 的读写语义；GPU 副本由 GL 线程管理。 */
 class AndroidGameImage internal constructor(

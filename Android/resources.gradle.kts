@@ -17,7 +17,7 @@ val apktoolHash = "66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243ae
 val normalized = layout.buildDirectory.file("resources/original-normalized.apk")
 val decoded = layout.buildDirectory.dir("resources/decoded")
 val combined = layout.buildDirectory.dir("resources/combined")
-val compiled = layout.buildDirectory.file("resources/compiled.zip")
+val compiled = layout.buildDirectory.dir("resources/compiled")
 val linked = layout.buildDirectory.file("resources/linked.apk")
 val generated = layout.buildDirectory.dir("generated/resources")
 val packages = layout.buildDirectory.file("resources/packages.txt")
@@ -63,7 +63,7 @@ tasks.register<Exec>("normalizeResources") {
     outputs.file(normalized)
     doFirst {
         normalized.get().asFile.parentFile.mkdirs()
-        // 1.15-ZX 的 attr 类型名为 c；aapt2 可恢复标准名称，ID 在链接后逐项核对。
+        // 统一资源编码，原版资源 ID 在链接后逐项核对。
         commandLine(aapt.get(), "optimize", "-o", normalized.get().asFile, file(original.get()))
     }
 }
@@ -80,7 +80,7 @@ tasks.register<JavaExec>("decodeResources") {
 }
 tasks.register<Sync>("mergeResources") {
     dependsOn("decodeResources")
-    from(decoded.map { it.dir("res") })
+    from(decoded.map { it.dir("res") }) { into("original") }
     into(combined)
     inputs.files(androidBackend)
     outputs.file(packages)
@@ -94,32 +94,32 @@ tasks.register<Sync>("mergeResources") {
                     ?: throw GradleException("AAR manifest package missing: ${aar.name}")
                 namespaces.add(match.groupValues[1])
                 zip.entries().asSequence().filter { !it.isDirectory && it.name.startsWith("res/") }.forEach { entry ->
-                    var path = entry.name.substring(4)
-                    // 不同 AAR 的 values.xml 文件名相同，资源名由 aapt2 统一查重。
-                    if (path.startsWith("values")) {
-                        val slash = path.indexOf('/')
-                        path = path.substring(0, slash + 1) + aar.name.replace(Regex("[^A-Za-z0-9_]"), "_") +
-                            "_" + path.substring(slash + 1)
-                    }
-                    val target = File(combined.get().asFile, path)
-                    val bytes = zip.getInputStream(entry).use { it.readAllBytes() }
-                    if (target.exists() && !target.readBytes().contentEquals(bytes)) {
-                        throw GradleException("Conflicting Android resource: $path")
-                    }
+                    val target = File(combined.get().asFile, "${aar.name}/${entry.name.substring(4)}")
                     target.parentFile.mkdirs()
-                    target.writeBytes(bytes)
+                    zip.getInputStream(entry).use { input -> target.outputStream().use { input.copyTo(it) } }
                 }
             }
         }
         packages.get().asFile.writeText(namespaces.joinToString(":"), Charsets.UTF_8)
     }
 }
-tasks.register<Exec>("compileResources") {
+tasks.register("compileResources") {
     dependsOn("mergeResources")
     inputs.dir(combined)
     inputs.file(aapt)
-    outputs.file(compiled)
-    doFirst { commandLine(aapt.get(), "compile", "--dir", combined.get().asFile, "-o", compiled.get().asFile) }
+    outputs.dir(compiled)
+    doLast {
+        delete(compiled)
+        compiled.get().asFile.mkdirs()
+        combined.get().asFile.listFiles()!!.filter { it.isDirectory }.sorted().forEach { resources ->
+            val output = File(compiled.get().asFile, "${resources.name}.zip")
+            val process = ProcessBuilder(aapt.get().absolutePath, "compile", "--dir", resources.absolutePath,
+                "-o", output.absolutePath).inheritIO().start()
+            if (process.waitFor() != 0) {
+                throw GradleException("Resource compilation failed: $resources")
+            }
+        }
+    }
 }
 tasks.register<Exec>("linkResources") {
     dependsOn("compileResources")
@@ -130,11 +130,15 @@ tasks.register<Exec>("linkResources") {
     doFirst {
         delete(generated)
         generated.get().asFile.mkdirs()
-        commandLine(aapt.get(), "link", "-o", linked.get().asFile,
+        // aapt2 按资源名合并各 AAR；原版最后覆盖同名定义，其 public ID 保持稳定。
+        val overlays = compiled.get().asFile.listFiles()!!
+            .sortedWith(compareBy<File> { it.name == "original.zip" }.thenBy { it.name })
+        commandLine(listOf(aapt.get(), "link", "-o", linked.get().asFile,
             "--manifest", decoded.get().file("AndroidManifest.xml").asFile, "-I", platform.get(),
             "--java", generated.get().asFile, "--custom-package", "kim.der.relaycn.rwgdx.resources",
             "--rename-manifest-package", androidApplicationId, "--rename-resources-package", androidApplicationId,
-            "--extra-packages", packages.get().asFile.readText(Charsets.UTF_8), "--auto-add-overlay", compiled.get().asFile)
+            "--extra-packages", packages.get().asFile.readText(Charsets.UTF_8), "--auto-add-overlay") +
+            overlays.flatMap { listOf("-R", it.absolutePath) })
     }
     doLast {
         fun resourceIds(apk: File): Map<String, String> {
@@ -157,6 +161,34 @@ tasks.register<Exec>("linkResources") {
             if (after[name] != id) throw GradleException("Original resource ID changed: $name $id -> ${after[name]}")
         }
         logger.lifecycle("Android resource audit passed: ${before.size} original IDs preserved")
+        // R8 不会拒绝所有缺失字段；逐项核对 AAR 声明，防止运行时 NoSuchFieldError。
+        val fields = linkedSetOf<String>()
+        var type = ""
+        val declaration = Regex("public static final class (\\w+)|public static (?:final )?int(?:\\[\\])? (\\w+)")
+        File(generated.get().asFile, "kim/der/relaycn/rwgdx/resources/R.java").forEachLine { line ->
+            declaration.find(line)?.let { match ->
+                if (match.groupValues[1].isNotEmpty()) {
+                    type = match.groupValues[1]
+                } else {
+                    fields.add("$type/${match.groupValues[2]}")
+                }
+            }
+        }
+        androidBackend.files.filter { it.name.endsWith(".aar") }.forEach { aar ->
+            ZipFile(aar).use { zip ->
+                val symbols = zip.getEntry("R.txt") ?: return@use
+                zip.getInputStream(symbols).bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.filter { it.isNotBlank() }.forEach { line ->
+                        val parts = line.trim().split(Regex("\\s+"))
+                        val symbol = "${parts[1]}/${parts[2]}"
+                        if (symbol !in fields) {
+                            throw GradleException("Missing AAR resource field: ${aar.name} $symbol")
+                        }
+                    }
+                }
+            }
+        }
+        logger.lifecycle("Android AAR resource fields verified")
     }
 }
 

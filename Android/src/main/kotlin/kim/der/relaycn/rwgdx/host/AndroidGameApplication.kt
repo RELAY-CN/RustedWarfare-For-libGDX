@@ -5,7 +5,7 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import com.badlogic.gdx.InputAdapter
 import android.view.KeyEvent
-import com.corrodinggames.rts.zx.gameFramework.k
+import com.corrodinggames.rts.gameFramework.k
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.plugin.GdxPlugins
 import kim.der.relaycn.rwgdx.plugin.UiAssets
@@ -45,6 +45,8 @@ class AndroidGameApplication(
         renderer = runtime.renderer
         engine = runtime.engine
         Gdx.app.log("RustedWarfare", "libGDX audio active: ${Gdx.audio.javaClass.name}")
+        // 原版地图提示使用引擎 Context 创建窗口，必须绑定当前 Activity。
+        k.c(activity)
         // 三参数重载负责绑定活动画布；两参数重载是停止宿主的入口。
         engine.a(activity, gameView, true)
         client = clientFactory(engine, activity, gameView, this)
@@ -151,6 +153,7 @@ class AndroidGameApplication(
                 engine.am = null
                 engine.an = null
                 engine.ao = null
+                if (engine.al === activity) k.c(activity.applicationContext)
             } },
             { if (::runtime.isInitialized) runtime.detach() }
         )
