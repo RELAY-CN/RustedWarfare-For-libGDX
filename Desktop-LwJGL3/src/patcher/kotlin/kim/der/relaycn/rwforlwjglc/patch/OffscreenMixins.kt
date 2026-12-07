@@ -13,19 +13,19 @@ import kim.der.relaycn.asm.transformer.AsmTransformer
 import kim.der.relaycn.asm.transformer.TargetClassContext
 import kim.der.relaycn.asm.utils.transformer.ClassFileSource
 import kim.der.relaycn.asm.utils.transformer.ClassHierarchy
+import kim.der.relaycn.rwforlwjglc.runtime.GeneratedTextureFactory
+import kim.der.relaycn.rwforlwjglc.runtime.TextureResources
 import org.lwjgl.opengl.GL
 import org.newdawn.slick.opengl.Texture
 
 /** 局部应用桌面资源补丁，不向共享 AsmRegistry 注册后端专用行为。 */
 object OffscreenMixins : AsmTransformer() {
-    private val mixinSource = ClassFileSource.fromLoader(OffscreenMixins::class.java.classLoader)
+    // 组包器已有声明类；只读其资源元数据，不触发 GL 相关 object 初始化。
     private val mixins = listOf(
-        "runtime/GeneratedTextureFactory", "runtime/TextureResources",
-        "patch/GraphicsFactoryMixin", "patch/TextureFinalizerMixin", "patch/SafeBlockMixin",
-    ).map { name ->
-        val internalName = "kim/der/relaycn/rwforlwjglc/$name"
-        MixinClass.read(requireNotNull(mixinSource.read(internalName)) { "Missing Mixin: $internalName" }, mixinSource)
-    }.associateBy { requireNotNull(it.getAnnotation(MixinAnnotations.ASM_MIXIN)).value }
+        GeneratedTextureFactory::class.java, TextureResources::class.java,
+        GraphicsFactoryMixin::class.java, TextureFinalizerMixin::class.java, SafeBlockMixin::class.java,
+    ).map(MixinClass::read)
+        .associateBy { requireNotNull(it.getAnnotation(MixinAnnotations.ASM_MIXIN)).value }
 
     override fun transform(className: String, classfileBuffer: ByteArray, source: ClassFileSource): ByteArray {
         val mixin = mixins[className] ?: return classfileBuffer
