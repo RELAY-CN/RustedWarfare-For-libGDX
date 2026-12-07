@@ -1,5 +1,5 @@
 rootProject.name = "RustedWarfare-For-libGDX"
-include("Core", "Desktop", "Android", "Java-Doc", "RmlUi")
+include("Core", "Desktop", "Android", "Java-Doc", "RmlUi", "Plugin-Android")
 include(
     "UI-Plugin:libRocket",
     "UI-Plugin:RmlUi-libRocket",

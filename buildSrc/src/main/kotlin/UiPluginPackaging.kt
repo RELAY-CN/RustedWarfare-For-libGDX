@@ -2,7 +2,6 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.JavaExec
-import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.bundling.Jar
 import org.gradle.kotlin.dsl.*
 import java.io.File
@@ -27,22 +26,8 @@ class UiPluginPackaging : Plugin<Project> {
         val androidJar = sdk.map { File(it, "platforms/android-35/android.jar") }
         val toolsDir = sdk.map { File(it, "build-tools/${providers.gradleProperty("androidBuildTools").getOrElse("35.0.0")}") }
         val suffix = if (System.getProperty("os.name").startsWith("Windows")) ".exe" else ""
-        val shared = rootProject.file("UI-Plugin/android")
-        val configClasses = layout.buildDirectory.dir("plugin/config-classes")
-        val compileConfiguration = tasks.register<JavaCompile>("compilePluginConfiguration") {
-            source(File(shared, "src"))
-            classpath = files(androidJar)
-            destinationDirectory.set(configClasses)
-            sourceCompatibility = "1.8"
-            targetCompatibility = "1.8"
-            options.encoding = "UTF-8"
-        }
-        val configurationJar = tasks.register<Jar>("pluginConfigurationJar") {
-            dependsOn(compileConfiguration)
-            from(configClasses)
-            archiveFileName.set("configuration.jar")
-            destinationDirectory.set(layout.buildDirectory.dir("plugin"))
-        }
+        val shared = project(":Plugin-Android").file("src/main")
+        val configurationJar = project(":Plugin-Android").tasks.named<Jar>("jar")
         val manifest = layout.buildDirectory.file("plugin/AndroidManifest.xml")
         val generateManifest = tasks.register("generatePluginManifest") {
             inputs.property("uiId", uiId)
