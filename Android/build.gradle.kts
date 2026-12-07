@@ -5,6 +5,7 @@ import java.util.zip.ZipOutputStream
 
 plugins { kotlin("jvm") }
 
+val compilerTools = androidCompilerTools()
 val gameTools by configurations.creating
 val androidBackend by configurations.creating
 val androidNatives by configurations.creating
@@ -22,8 +23,6 @@ repositories {
 dependencies {
     backendPatchTools("org.ow2.asm:asm-tree:9.9.1")
     implementation(project(":Core"))
-    implementation(project(":RmlUi"))
-    runtimeOnly(project(":Plugin-ClassicUi"))
     gameTools(BuildDependencies.framework(project, "API-Mobile-Hook"))
     androidBackend("com.badlogicgames.gdx:gdx-backend-android:$gdxVersion") {
         exclude(group = "com.badlogicgames.gdx", module = "gdx")
@@ -111,12 +110,17 @@ val audioFilesTest by tasks.registering(JavaExec::class) {
     classpath = files(backendPatchTestClasses, mainSource.output) + backendPatchTools + configurations.compileClasspath.get()
     mainClass = "AndroidAudioFilesTest"
 }
+val pluginArchiveTest by tasks.registering(JavaExec::class) {
+    dependsOn(compileBackendPatchTest)
+    classpath = files(backendPatchTestClasses, mainSource.output) + configurations.compileClasspath.get()
+    mainClass = "AndroidPluginArchiveTest"
+}
 val gameContentTest by tasks.registering(JavaExec::class) {
     dependsOn(compileBackendPatchTest)
     classpath = files(backendPatchTestClasses, mainSource.output) + configurations.compileClasspath.get()
     mainClass = "AndroidGameContentTest"
 }
-tasks.check { dependsOn(backendPatchTest, clientLifecycleTest, audioFilesTest, gameContentTest) }
+tasks.check { dependsOn(backendPatchTest, clientLifecycleTest, audioFilesTest, pluginArchiveTest, gameContentTest) }
 
 // 各依赖保留独立 JAR，R8 分别读取其规则并检查重复类，避免展平时丢失元数据。
 dependencies {
@@ -131,39 +135,6 @@ dependencies {
 apply(from = "resources.gradle.kts")
 val linkedAndroidResources: Provider<RegularFile> by extra
 val preservedAndroidResourceTable: Provider<RegularFile> by extra
-val ndkRoot = providers.gradleProperty("androidNdk").orElse(providers.environmentVariable("ANDROID_NDK_HOME"))
-    .orElse(sdkRoot.map { File(it, "ndk/28.2.13676358").path })
-val cmake = providers.gradleProperty("cmakeExecutable").orElse("cmake")
-val nativeSource = project(":RmlUi").file("Native")
-val androidRmlLibraries = nativeAbis.associateWith { abi ->
-    val buildDir = project(":RmlUi").layout.buildDirectory.dir("android/$abi").get().asFile
-    val suffix = abi.replace(Regex("[^A-Za-z0-9]"), "_")
-    val configure = tasks.register<Exec>("configureRmlUi_$suffix") {
-        inputs.dir(nativeSource)
-        inputs.property("ndk", ndkRoot)
-        inputs.property("cmake", cmake)
-        inputs.property("ninja", providers.gradleProperty("ninjaExecutable").orElse(""))
-        inputs.property("rmluiSourceDir", providers.gradleProperty("rmluiSourceDir").orElse(""))
-        inputs.property("freetypeSourceDir", providers.gradleProperty("freetypeSourceDir").orElse(""))
-        outputs.file(File(buildDir, "CMakeCache.txt"))
-        doFirst {
-            val toolchain = File(ndkRoot.get(), "build/cmake/android.toolchain.cmake")
-            commandLine(cmake.get(), "-S", nativeSource, "-B", buildDir, "-G", "Ninja",
-                "-DCMAKE_TOOLCHAIN_FILE=$toolchain", "-DANDROID_ABI=$abi", "-DANDROID_PLATFORM=android-21",
-                "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release",
-                "-DRMLUI_SOURCE_DIR=${providers.gradleProperty("rmluiSourceDir").getOrElse("")}",
-                "-DFETCHCONTENT_SOURCE_DIR_FREETYPE=${providers.gradleProperty("freetypeSourceDir").getOrElse("")}")
-            providers.gradleProperty("ninjaExecutable").orNull?.let { args("-DCMAKE_MAKE_PROGRAM=$it") }
-        }
-    }
-    val library = File(buildDir, "librw_rmlui.so")
-    val build = tasks.register<Exec>("buildRmlUi_$suffix") {
-        dependsOn(configure)
-        // Ninja 跟踪原生依赖和本地源码，并在所有输入未变时直接返回。
-        commandLine(cmake.get(), "--build", buildDir, "--target", "rw_rmlui", "--parallel", "4")
-    }
-    files(library).builtBy(build)
-}
 val sdkTools = providers.gradleProperty("androidBuildTools").orElse("35.0.0")
 val androidJar = sdkRoot.map { File(it, "platforms/android-35/android.jar") }
 val toolsDir = sdkRoot.map { File(it, "build-tools/${sdkTools.get()}") }
@@ -184,7 +155,7 @@ tasks.register<JavaExec>("patchGame") {
 tasks.register<JavaExec>("shrinkBackend") {
     dependsOn(tasks.jar)
     mainClass = "com.android.tools.r8.R8"
-    classpath = files(toolsDir.map { File(it, "lib/d8.jar") })
+    classpath = compilerTools
     inputs.files(configurations.runtimeClasspath, tasks.jar.flatMap { it.archiveFile }, androidJar,
         file("backend.pro"), providers.gradleProperty("originalAndroidJar"))
     outputs.file(optimized)
@@ -201,7 +172,7 @@ val merged = layout.buildDirectory.dir("merged")
 tasks.register<JavaExec>("mergeDex") {
     dependsOn("patchGame", "shrinkBackend")
     mainClass = "com.android.tools.r8.D8"
-    classpath = files(toolsDir.map { File(it, "lib/d8.jar") })
+    classpath = compilerTools
     inputs.files(dex, optimized, androidJar)
     outputs.dir(merged)
     doFirst {
@@ -214,7 +185,6 @@ tasks.register<JavaExec>("mergeDex") {
 val unsigned = layout.buildDirectory.file("game/unsigned.apk")
 tasks.register("assembleUnsigned") {
     dependsOn("mergeDex", "preserveTranslationResources")
-    inputs.files(androidRmlLibraries.values)
     inputs.files(original, manifest, merged, linkedAndroidResources, preservedAndroidResourceTable,
         tasks.jar.flatMap { it.archiveFile }, configurations.runtimeClasspath, androidNatives)
     outputs.file(unsigned)
@@ -306,12 +276,6 @@ tasks.register("assembleUnsigned") {
                         }
                     }
                 }
-                androidRmlLibraries.forEach { (abi, libraries) ->
-                    val library = libraries.singleFile
-                    out.putNextEntry(ZipEntry("lib/$abi/${library.name}"))
-                    library.inputStream().use { it.transferTo(out) }
-                    out.closeEntry()
-                }
             }
         }
     }
@@ -358,3 +322,5 @@ tasks.register<JavaExec>("bundleDebug") {
     mainClass = "com.android.apksigner.ApkSignerTool"
     doFirst { args("verify", "--verbose", signed.get().asFile.absolutePath) }
 }
+
+registerReleaseSigning(aligned, toolsDir, "rusted-warfare-libgdx")

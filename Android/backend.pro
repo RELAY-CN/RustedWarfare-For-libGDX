@@ -1,7 +1,6 @@
 -keep class kim.der.relaycn.rwgdx.host.RwGdxActivity { *; }
+-keep class kim.der.relaycn.rwgdx.host.PluginPickerActivity { *; }
 -keep class kim.der.relaycn.rwgdx.host.DefaultAndroidGameIntegration { *; }
--keep class kim.der.relaycn.rwgdx.ui.DefaultGameUiFactory { *; }
--keep class kim.der.relaycn.rwgdx.rmlui.** { *; }
 -keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
 -keep class com.badlogic.gdx.backends.android.AndroidInput { *; }
 -keep interface kim.der.relaycn.rwframework.ui.GameUiFactory { *; }

@@ -13,3 +13,4 @@ CLAUDE.md
 *.hprof
 hs_err_pid*.log
 *.jfr
+__pycache__/

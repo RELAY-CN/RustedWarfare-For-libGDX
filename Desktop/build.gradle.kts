@@ -12,8 +12,6 @@ val original = providers.gradleProperty("originalDir")
 val gameTools by configurations.creating
 dependencies {
     implementation(project(":Core"))
-    implementation(project(":RmlUi"))
-    runtimeOnly(project(":Plugin-ClassicUi"))
     implementation(BuildDependencies.framework(project, "API-Desktop-Hook"))
     implementation("com.badlogicgames.gdx:gdx-backend-lwjgl3:$gdxVersion")
     runtimeOnly("com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-desktop")
@@ -43,12 +41,17 @@ val lifecycleTest by tasks.registering(JavaExec::class) {
         configurations.runtimeClasspath.get() + configurations.compileClasspath.get()
     mainClass = "DesktopLifecycleTest"
 }
+val pluginPickerTest by tasks.registering(JavaExec::class) {
+    dependsOn(compileLifecycleTest)
+    classpath = files(lifecycleTestClasses) + mainSource.output + configurations.compileClasspath.get()
+    mainClass = "DesktopPluginPickerTest"
+}
 val gameContentTest by tasks.registering(JavaExec::class) {
     dependsOn(compileLifecycleTest)
     classpath = files(lifecycleTestClasses) + mainSource.output + configurations.compileClasspath.get()
     mainClass = "DesktopGameContentFilesTest"
 }
-tasks.check { dependsOn(lifecycleTest, gameContentTest) }
+tasks.check { dependsOn(lifecycleTest, pluginPickerTest, gameContentTest) }
 
 tasks.register<JavaExec>("bundleGame") {
     dependsOn(tasks.jar)

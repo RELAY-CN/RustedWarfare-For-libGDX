@@ -9,7 +9,11 @@ dependencies {
     dokka(project(":Desktop"))
     dokka(project(":Android"))
     dokka(project(":RmlUi"))
-    dokka(project(":Plugin-ClassicUi"))
+    dokka(project(":UI-Plugin:libRocket"))
+    dokka(project(":UI-Plugin:RmlUi-libRocket"))
+    dokka(project(":UI-Plugin:MaterialDesign"))
+    dokka(project(":UI-Plugin:HumanInterfaceGuidelines"))
+    dokka(project(":UI-Plugin:FluentDesign"))
     dokka(project(":Desktop-LwJGL3"))
 }
 

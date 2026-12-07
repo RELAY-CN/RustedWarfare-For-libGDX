@@ -96,7 +96,7 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
         engine.a(null, view, true)
         client = DesktopGameClient(engine, view, this)
         pluginLoader = DesktopPluginLoader(DesktopPluginLoader.directory())
-        val uiId = System.getProperty("rw.ui", "classic")
+        val uiId = System.getProperty("rw.ui", "rmlui")
         plugins = GdxPlugins(client, this, object : UiAssets {
             override fun image(name: String): ByteArray {
                 require(name.matches(Regex("[a-z0-9_]+")))

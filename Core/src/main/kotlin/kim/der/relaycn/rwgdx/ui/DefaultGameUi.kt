@@ -22,9 +22,12 @@ import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.graphics.GameFonts
 
 /** 仅消费 DTO 和命令；不持有引擎、平台 Activity 或业务订阅。 */
-class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : GameUi {
+class DefaultGameUi(
+    private val theme: GameUiTheme,
+    private val layout: GameUiLayout,
+) : GameUi {
     override val showsGameBackground get() = theme.showsGameBackground
-    private enum class Page { HOME, SINGLE, HOST, JOIN, ROOM, MAPS, SETTINGS, PAUSE, CONNECTING, CLOSED }
+    private enum class Page { HOME, SINGLE, HOST, JOIN, ROOM, MAPS, SETTINGS, PAUSE, CONNECTING, CONTENT, CLOSED }
 
     private lateinit var client: GameClient
     private lateinit var host: UiHost
@@ -35,9 +38,15 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
     private lateinit var body: Table
     private lateinit var scroller: ScrollPane
     private var state = GameSnapshot()
+    private var navigation = GameNavigation()
+    private var content = GameContentSnapshot()
+    private var contentReturn = Page.HOME
+    private var renderedContentPage: GamePage? = null
     private var page = Page.HOME
     private var mapReturn = Page.SINGLE
     private var settingsReturn = Page.HOME
+    private var settingsGroup: GamePage? = null
+    private var renderedSettingsGroup: GamePage? = null
     private var dirty = true
     private var closed = false
     private var suspended = false
@@ -69,12 +78,14 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
         this.client = client
         this.host = host
         state = client.snapshot()
+        content = (client as? GameContent)?.content() ?: GameContentSnapshot()
+        navigation.synchronize(state)
         playerName = state.playerName
         skin = createSkin()
         stage = Stage(ScreenViewport().apply { unitsPerPixel = 1f / host.density.coerceIn(1f, 3f) })
         root = Table().apply {
             setFillParent(true)
-            pad(16f)
+            pad(layout.inset)
             background = theme.background(this@DefaultGameUi.skin!!)
         }
         stage!!.addActor(root)
@@ -122,9 +133,13 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
     }
 
     override fun onSnapshot(snapshot: GameSnapshot) {
-        if (closed || snapshot == state) return
+        if (closed) return
+        val nextContent = (client as? GameContent)?.content() ?: GameContentSnapshot()
+        if (snapshot == state && nextContent == content) return
+        content = nextContent
         val previous = state
         state = snapshot
+        navigation.synchronize(snapshot)
         // 业务阶段只能由快照推进，提交 Host/Join/Start 不会提前跳页。
         if (previous.phase != snapshot.phase) {
             cancelPointers()
@@ -176,6 +191,20 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
     }
 
     private fun open(next: Page) { cancelPointers(); page = next; dirty = true; focused = -1 }
+    private fun openContent(next: GamePage) {
+        if (page != Page.CONTENT) {
+            contentReturn = page
+            navigation = GameNavigation(if (state.phase == GamePhase.PAUSED) GamePage.PAUSE else GamePage.MAIN_MENU)
+            navigation.synchronize(state)
+        }
+        navigation.open(next)
+        open(Page.CONTENT)
+    }
+    private fun backContent() {
+        if (navigation.back() && navigation.page != GamePage.MAIN_MENU && navigation.page != GamePage.PAUSE) {
+            open(Page.CONTENT)
+        } else open(contentReturn)
+    }
     private fun showStatus(text: String, failed: Boolean = false) {
         status = text; error = failed; dirty = true
     }
@@ -185,10 +214,13 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
         if (pressedPointers.isNotEmpty()) return
         dirty = false
         // 同页快照或选项更新保留浏览位置；换页才回到顶部。
-        val samePage = renderedPage == page
+        val samePage = renderedPage == page && (page != Page.CONTENT || renderedContentPage == navigation.page) &&
+            (page != Page.SETTINGS || renderedSettingsGroup == settingsGroup)
         val scrollY = if (samePage && ::scroller.isInitialized) scroller.scrollY else 0f
         val focusKey = if (samePage) buttons.getOrNull(focused)?.name else null
         renderedPage = page
+        renderedContentPage = navigation.page
+        renderedSettingsGroup = settingsGroup
         root.clearChildren()
         buttons.clear()
         focused = -1
@@ -200,9 +232,10 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
             Page.JOIN -> "Join server"
             Page.ROOM -> "Room"
             Page.MAPS -> "Choose map"
-            Page.SETTINGS -> "Settings"
+            Page.SETTINGS -> settingsGroup?.title ?: "设置"
             Page.PAUSE -> "Paused"
             Page.CONNECTING -> "Connecting"
+            Page.CONTENT -> navigation.page.title
             Page.CLOSED -> "Disconnected"
         }
         val home = page == Page.HOME
@@ -211,22 +244,35 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
         if (status.isNotBlank() || pending) {
             val notice = Label(if (status.isNotBlank()) status else "Please wait...", skin)
             notice.setWrap(true)
-            if (error) notice.color = Color.valueOf("FFB5B5")
+            if (error) notice.color = if (layout == GameUiLayout.HIG) Color.valueOf("B3261E") else Color.valueOf("FFB5B5")
             root.add(notice).growX().maxWidth(760f).padBottom(12f).row()
         }
-        body = Table().apply { top(); defaults().growX().padBottom(8f) }
+        body = Table().apply { top(); defaults().growX().padBottom(layout.gap) }
         scroller = ScrollPane(body, skin).apply {
             setScrollingDisabled(true, false)
             setFadeScrollBars(false)
         }
-        root.add(scroller).grow().maxWidth(theme.contentWidth(home))
+        val shell = Table()
+        val showNavigation = state.phase == GamePhase.MENU
+        val sidebar = layout.usesSidebar(stage!!.viewport.worldWidth)
+        val nav = if (showNavigation) navigationBar(sidebar) else null
+        if (nav != null && sidebar) shell.add(nav).width(if (layout == GameUiLayout.FLUENT) 200f else 220f).growY().padRight(20f)
+        if (nav != null && !sidebar && layout != GameUiLayout.HIG) root.add(nav).growX().maxWidth(theme.contentWidth(home)).padBottom(16f).row()
+        shell.add(scroller).grow().minWidth(0f)
+        root.add(shell).grow().maxWidth(theme.contentWidth(home)).row()
+        if (nav != null && !sidebar && layout == GameUiLayout.HIG) root.add(nav).growX().padTop(12f)
         when (page) {
             Page.HOME -> {
-                button("Single player") { open(Page.SINGLE) }
+                label("选择游戏模式，或继续你的指挥官生涯")
+                button("单人游戏") { openContent(GamePage.SINGLE_PLAYER) }
                 button("Create room") { open(Page.HOST) }
                 button("Join server") { open(Page.JOIN) }
+                button("服务器列表") { openContent(GamePage.SERVERS) }
+                button("存档与回放") { openContent(GamePage.SAVES) }
+                button("模组") { openContent(GamePage.MODS) }
                 if (state.canResume) commandButton("Resume game", GameCommand.ResumeGame)
-                button("Settings") { settingsReturn = page; open(Page.SETTINGS) }
+                button("Settings") { openSettings(page) }
+                button("关于与扩展") { openContent(GamePage.ABOUT) }
                 button("Exit") { host.requestExit() }
             }
             Page.SINGLE -> {
@@ -257,15 +303,22 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
                 button("Back") { open(mapReturn) }
             }
             Page.SETTINGS -> settingsForm()
+            Page.CONTENT -> contentForm()
             Page.PAUSE -> {
                 commandButton("Continue", GameCommand.ResumeGame)
-                button("Settings") { settingsReturn = page; open(Page.SETTINGS) }
+                button("存档") { openContent(GamePage.SAVES) }
+                button("Settings") { openSettings(page) }
                 if (canReturnToRoom) button("Return to room", !pending) {
                     if (canReturnToRoom) submit(GameCommand.ReturnToRoom)
                 }
                 commandButton("Leave game", GameCommand.LeaveGame())
             }
             Page.CLOSED -> button("Exit") { host.requestExit() }
+        }
+        if (nav != null && !sidebar && layout == GameUiLayout.HIG) {
+            val tabButtons = buttons.filter { it.name.startsWith("navigation-") }
+            buttons.removeAll(tabButtons.toSet())
+            buttons.addAll(tabButtons)
         }
         stage?.scrollFocus = scroller
         root.validate()
@@ -276,6 +329,184 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
             button.color = Color.valueOf("99E9FF")
             stage?.keyboardFocus = button
         }
+    }
+
+    private fun navigationBar(vertical: Boolean): Table = Table().apply {
+        top()
+        val entries = listOf("游戏" to GamePage.SINGLE_PLAYER, "联机" to GamePage.MULTIPLAYER,
+            "资料库" to GamePage.SAVES, "设置" to GamePage.SETTINGS)
+        entries.forEach { (title, destination) ->
+            val selected = when (destination) {
+                GamePage.SETTINGS -> page == Page.SETTINGS || page == Page.CONTENT && navigation.page in setOf(GamePage.KEY_BINDINGS, GamePage.SETTINGS)
+                GamePage.MULTIPLAYER -> page in setOf(Page.HOST, Page.JOIN, Page.ROOM) || page == Page.CONTENT && navigation.page in setOf(GamePage.MULTIPLAYER, GamePage.SERVERS)
+                GamePage.SAVES -> page == Page.CONTENT && navigation.page in setOf(GamePage.SAVES, GamePage.REPLAYS, GamePage.MODS, GamePage.ABOUT, GamePage.PLUGINS)
+                else -> page == Page.HOME || page == Page.SINGLE || page == Page.CONTENT && navigation.page in setOf(GamePage.SINGLE_PLAYER, GamePage.CAMPAIGN, GamePage.CHALLENGE, GamePage.SANDBOX)
+            }
+            val item = TextButton(title, skin).apply {
+                name = "navigation-${destination.name}"
+                isChecked = selected
+                addListener(object : ChangeListener() {
+                    override fun changed(event: ChangeEvent, actor: Actor) {
+                        if (destination == GamePage.SETTINGS) openSettings(Page.HOME)
+                        else openContent(destination)
+                    }
+                })
+            }
+            buttons.add(item)
+            add(item).minWidth(0f).minHeight(48f).growX().pad(4f)
+            if (vertical) row()
+        }
+    }
+
+    private fun contentForm() {
+        val target = navigation.page
+        // 入口始终可见；缺失服务与真实空目录分开展示，避免误导为已支持。
+        val reason = navigation.unavailableReason(target, state, content)
+        if (reason != null) label(reason)
+        when (target) {
+            GamePage.SINGLE_PLAYER -> {
+                label("从战役任务到自由沙盒，选择你的下一场战斗")
+                button("战役") { openContent(GamePage.CAMPAIGN) }
+                button("遭遇战 / 单人地图") { open(Page.SINGLE) }
+                button("挑战") { openContent(GamePage.CHALLENGE) }
+                button("沙盒") { openContent(GamePage.SANDBOX) }
+            }
+            GamePage.CAMPAIGN, GamePage.SKIRMISH, GamePage.CHALLENGE, GamePage.SANDBOX -> {
+                val kind = GameContentSnapshot.ScenarioKind.valueOf(target.name)
+                val scenarios = content.scenarios.filter { it.kind == kind }
+                contentStatus(GameContentCapability.SCENARIOS, scenarios.isEmpty())
+                scenarios.forEach { scenario ->
+                    label(scenario.title + if (scenario.description.isBlank()) "" else "\n${scenario.description}")
+                    scenario.unavailableReason?.let { label(it) }
+                    contentButton("开始：${scenario.title}", GameContentRequest.StartScenario(scenario.id, difficulty), scenario.unavailableReason == null)
+                }
+            }
+            GamePage.MULTIPLAYER -> {
+                button("服务器列表") { openContent(GamePage.SERVERS) }
+                button("直接加入服务器") { open(Page.JOIN) }
+                button("创建房间") { open(Page.HOST) }
+            }
+            GamePage.SERVERS -> {
+                contentButton("刷新服务器", GameContentRequest.RefreshServers)
+                button("直接连接") { open(Page.JOIN) }
+                contentStatus(GameContentCapability.SERVER_DIRECTORY, content.servers.isEmpty())
+                content.servers.forEach { server ->
+                    label("${server.title}  ${server.players}/${server.maxPlayers}\n${server.mapTitle}  ${server.version}")
+                    server.unavailableReason?.let { label(it) }
+                    button(if (server.passwordRequired) "输入密码并加入" else "加入 ${server.title}", !pending && server.unavailableReason == null) {
+                        address = server.address
+                        password = ""
+                        open(Page.JOIN)
+                    }
+                }
+            }
+            GamePage.SAVES -> {
+                button("回放") { openContent(GamePage.REPLAYS) }
+                button("模组") { openContent(GamePage.MODS) }
+                if (GameContentCapability.SAVE_GAME in content.capabilities) button("保存当前游戏", !pending) {
+                    prompt("存档名称", "") { if (it.isBlank()) showStatus("存档名称不能为空", true) else requestContent(GameContentRequest.SaveGame(it.trim())) }
+                }
+                contentStatus(GameContentCapability.SAVES, content.saves.isEmpty())
+                content.saves.forEach { save ->
+                    label(save.title)
+                    contentButton("读取 ${save.title}", GameContentRequest.LoadSave(save.id))
+                    button("重命名", !pending && GameContentCapability.RENAME_SAVE in content.capabilities, "rename-${save.id}") {
+                        prompt("新存档名称", save.title) { if (it.isBlank()) showStatus("存档名称不能为空", true) else requestContent(GameContentRequest.RenameSave(save.id, it.trim())) }
+                    }
+                    contentButton("删除 ${save.title}", GameContentRequest.DeleteSave(save.id), confirmation = save.title)
+                }
+            }
+            GamePage.REPLAYS -> {
+                contentStatus(GameContentCapability.REPLAYS, content.replays.isEmpty())
+                content.replays.forEach { replay ->
+                    label(replay.title)
+                    replay.unavailableReason?.let { label(it) }
+                    contentButton("播放 ${replay.title}", GameContentRequest.PlayReplay(replay.id), replay.unavailableReason == null)
+                    contentButton("删除 ${replay.title}", GameContentRequest.DeleteReplay(replay.id), confirmation = replay.title)
+                }
+            }
+            GamePage.MODS -> {
+                contentStatus(GameContentCapability.MODS, content.mods.isEmpty())
+                content.mods.forEach { mod ->
+                    label("${mod.title}\n${mod.description}\n${if (mod.loaded) "已加载" else "未加载"}${if (mod.requiresReload) " · 需要重新加载" else ""}")
+                    mod.error?.let { label(it) }
+                    contentButton(if (mod.enabled) "停用 ${mod.title}" else "启用 ${mod.title}", GameContentRequest.SetModEnabled(mod.id, !mod.enabled))
+                }
+                contentButton("重新加载模组", GameContentRequest.ReloadMods)
+            }
+            GamePage.KEY_BINDINGS -> {
+                contentStatus(GameContentCapability.KEY_BINDINGS, content.keyBindings.isEmpty())
+                content.keyBindings.forEach { binding -> binding.slots.forEachIndexed { slot, stroke ->
+                    button("${binding.title} ${slot + 1}: ${GameUiKeyBinding.format(stroke)}", !pending && GameContentCapability.CHANGE_KEY_BINDINGS in content.capabilities, "binding-${binding.id}-$slot") {
+                        prompt("按键，例如 CTRL+A；留空取消绑定", stroke?.let { GameUiKeyBinding.format(it) }.orEmpty()) { raw ->
+                            val parsed = try { if (raw.isBlank()) null else GameUiKeyBinding.parse(raw) } catch (failure: IllegalArgumentException) {
+                                showStatus(failure.message ?: "按键格式错误", true)
+                                return@prompt
+                            }
+                            requestContent(GameContentRequest.BindKey(binding.id, slot, parsed))
+                        }
+                    }
+                } }
+                contentButton("恢复默认按键", GameContentRequest.ResetKeyBindings, confirmation = "RESET")
+            }
+            GamePage.ABOUT -> {
+                content.about?.let { about ->
+                    label("${about.title} ${about.version}\n${about.text}")
+                    about.links.forEach { (title, url) -> button("打开 $title") { openAboutLink(url) } }
+                }
+                button("插件扩展") { openContent(GamePage.PLUGINS) }
+            }
+            GamePage.PLUGINS -> {
+                contentStatus(GameContentCapability.PLUGIN_PAGES, content.pluginPages.isEmpty())
+                content.pluginPages.forEach { plugin ->
+                    label("${plugin.title}\n${plugin.text}")
+                    plugin.actions.forEach { action ->
+                        action.unavailableReason?.let { label(it) }
+                        contentButton(action.title, GameContentRequest.InvokePluginAction(plugin.pluginId, plugin.id, action.id), action.unavailableReason == null)
+                    }
+                }
+            }
+            else -> label("请从主菜单选择页面")
+        }
+        button("返回") { backContent() }
+    }
+
+    private fun contentStatus(capability: GameContentCapability, empty: Boolean) {
+        when {
+            capability in content.loading -> label("正在加载…")
+            content.errors[capability] != null -> label(content.errors.getValue(capability))
+            capability in content.capabilities && empty -> label("当前目录中没有条目")
+        }
+    }
+
+    private fun contentButton(text: String, request: GameContentRequest, enabled: Boolean = true, confirmation: String? = null) {
+        val supported = request.capability in content.capabilities
+        button(text, enabled && supported && !pending, "content-$request") {
+            if (confirmation == null) requestContent(request)
+            else prompt("此操作无法撤销，输入 $confirmation 确认", "") {
+                if (it == confirmation) requestContent(request) else showStatus("已取消操作")
+            }
+        }
+        if (!supported) label("当前宿主不支持此操作")
+    }
+
+    private fun requestContent(request: GameContentRequest) {
+        if (closed || pending) return
+        val service = client as? GameContent ?: run { showStatus("当前宿主不提供内容服务", true); return }
+        if (request.capability !in service.content().capabilities) { showStatus("当前宿主不支持此操作", true); return }
+        val generation = ++commandGeneration
+        pending = true
+        showStatus("正在处理…")
+        service.request(request) { result -> host.post(Runnable {
+            if (!closed && generation == commandGeneration) {
+                pending = false
+                content = service.content()
+                when (result) {
+                    GameContentResult.Success -> showStatus("操作已完成")
+                    is GameContentResult.Rejected -> showStatus(result.reason, true)
+                }
+            }
+        }) }
     }
 
     private fun connectionForm() {
@@ -382,9 +613,53 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
         }
     }
 
+    private fun openSettings(origin: Page) {
+        settingsReturn = origin
+        settingsGroup = null
+        open(Page.SETTINGS)
+    }
+
+    private fun backSettings() {
+        if (settingsGroup == null) open(settingsReturn)
+        else { settingsGroup = null; open(Page.SETTINGS) }
+    }
+
+    // DTO 保留宿主设置键；仅在展示层归类，扩展设置仍可从高级页访问。
+    private fun settingPage(id: String): GamePage = when (id) {
+        "masterVolume", "musicVolume", "gameVolume", "enableSounds" -> GamePage.AUDIO
+        "renderVsync", "showFps" -> GamePage.GRAPHICS
+        "mouseSupport", "keyboardSupport", "scrollSpeed" -> GamePage.CONTROLS
+        "aiDifficulty" -> GamePage.GAMEPLAY
+        else -> GamePage.ADVANCED
+    }
+
+    private fun openAboutLink(url: String) {
+        val uri = try { java.net.URI.create(url) } catch (_: IllegalArgumentException) {
+            showStatus("链接地址无效", true)
+            return
+        }
+        // 内容来自插件，网页链接不能启动文件或自定义协议处理器。
+        if (uri.scheme?.lowercase() !in setOf("https", "http") || uri.host.isNullOrBlank()) {
+            showStatus("仅支持有效的 HTTP 或 HTTPS 网页链接", true)
+            return
+        }
+        if (!Gdx.net.openURI(uri.toASCIIString())) showStatus("无法打开浏览器，请检查系统的默认浏览器", true)
+    }
+
     private fun settingsForm() {
-        if (state.settings.isEmpty()) label("No settings available")
-        state.settings.forEach { setting ->
+        val group = settingsGroup
+        if (group == null) {
+            listOf(GamePage.GRAPHICS, GamePage.AUDIO, GamePage.GAMEPLAY, GamePage.CONTROLS, GamePage.ADVANCED).forEach { category ->
+                button(category.title) { settingsGroup = category; open(Page.SETTINGS) }
+            }
+            if (settingEdits.isNotEmpty()) label("有 ${settingEdits.size} 项未保存；进入分类页保存设置")
+            button("返回") { backSettings() }
+            return
+        }
+        if (group == GamePage.CONTROLS) button("按键绑定") { openContent(GamePage.KEY_BINDINGS) }
+        val settings = state.settings.filter { settingPage(it.id) == group }
+        if (settings.isEmpty()) label("当前宿主未提供此分类的设置")
+        settings.forEach { setting ->
             val value = settingEdits[setting.id] ?: setting.value
             when (setting.kind) {
                 SettingKind.BOOLEAN -> toggle(setting.title, value.equals("true", true)) { settingEdits[setting.id] = it.toString() }
@@ -399,9 +674,12 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
             }
         }
         button("Save settings", !pending && settingEdits.isNotEmpty()) {
-            submit(GameCommand.ApplySettings(settingEdits.toMap())) { settingEdits.clear() }
+            val submitted = settingEdits.toMap()
+            submit(GameCommand.ApplySettings(submitted)) {
+                submitted.forEach { (id, value) -> if (settingEdits[id] == value) settingEdits.remove(id) }
+            }
         }
-        button("Back") { open(settingsReturn) }
+        button("返回设置分类") { backSettings() }
     }
 
     private fun label(text: String) {
@@ -418,7 +696,8 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
             })
         }
         buttons.add(button)
-        body.add(button).minHeight(48f).row()
+        if (layout == GameUiLayout.HIG || layout == GameUiLayout.FLUENT) button.label.setAlignment(com.badlogic.gdx.utils.Align.left)
+        body.add(button).minHeight(layout.itemHeight).row()
     }
 
     private fun commandButton(text: String, command: GameCommand, enabled: Boolean = true) =
@@ -477,8 +756,9 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
             if (event is UiInput.KeyDown) when (page) {
                 Page.PAUSE -> submit(GameCommand.ResumeGame)
                 Page.CONNECTING -> submit(GameCommand.CancelJoin, allowWhilePending = true)
-                Page.SETTINGS -> open(settingsReturn)
+                Page.SETTINGS -> backSettings()
                 Page.MAPS -> open(mapReturn)
+                Page.CONTENT -> backContent()
                 Page.SINGLE, Page.HOST, Page.JOIN -> open(Page.HOME)
                 else -> Unit
             }
@@ -522,7 +802,7 @@ class DefaultGameUi(private val theme: GameUiTheme = StandardGameUiTheme) : Game
         button.color = Color.valueOf("99E9FF")
         stage?.keyboardFocus = button
         root.validate()
-        scroller.scrollTo(button.x, button.y, button.width, button.height)
+        if (button.parent === body) scroller.scrollTo(button.x, button.y, button.width, button.height)
         scroller.updateVisualScroll()
     }
 

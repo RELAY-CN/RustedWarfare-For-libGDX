@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <RmlUi/Core.h>
+#include <RmlUi/Core/Elements/ElementFormControl.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -75,7 +76,7 @@ jstring javaString(JNIEnv* env, const Rml::String& text) {
     return env->NewString(chars.data(), static_cast<jsize>(chars.size()));
 }
 
-struct Session final : Rml::RenderInterface, Rml::SystemInterface, Rml::FileInterface, Rml::EventListener {
+struct Session final : Rml::RenderInterface, Rml::SystemInterface, Rml::FileInterface {
     JavaVM* vm = nullptr;
     jobject callbacks = nullptr;
     jthrowable pending = nullptr; // 仅在当前 JNI 调用期间存活，返回前必须交回 JVM。
@@ -92,6 +93,44 @@ struct Session final : Rml::RenderInterface, Rml::SystemInterface, Rml::FileInte
     struct File { std::vector<jbyte> data; size_t position = 0; };
     std::unordered_map<Rml::FileHandle, File> files;
     Rml::FileHandle nextFile = 1;
+    struct ScriptListener final : Rml::EventListener {
+        Session& session;
+        Rml::String script;
+        ScriptListener(Session& session, const Rml::String& script) : session(session), script(script) {}
+        void ProcessEvent(Rml::Event&) override { session.dispatch("script:" + script); }
+        void OnDetach(Rml::Element*) override { delete this; }
+    };
+    struct ScriptInstancer final : Rml::EventListenerInstancer {
+        Session& session;
+        explicit ScriptInstancer(Session& session) : session(session) {}
+        Rml::EventListener* InstanceEventListener(const Rml::String& script, Rml::Element*) override {
+            return new ScriptListener(session, script);
+        }
+    } scriptInstancer{*this};
+    void dispatch(const Rml::String& value) {
+        jstring text = javaString(env(), value);
+        if (!capture()) call(action, text);
+        if (text) env()->DeleteLocalRef(text);
+    }
+
+    void prepareDocument(Rml::ElementDocument& target) {
+        target.SetClass("smallScreen", context->GetDimensions().y < 800);
+        Rml::ElementList elements;
+        target.QuerySelectorAll(elements, "[_class], [childclone]");
+        // 原版在解析后应用动态 class，避免重复 class 属性被 XML 解析器丢弃。
+        for (auto* element : elements) {
+            if (element->HasAttribute("_class"))
+                element->SetClassNames(element->GetAttribute<Rml::String>("_class", ""));
+            if (element->HasAttribute("childclone") && element->GetAttribute<Rml::String>("childclone", "") != "false") {
+                element->SetAttribute("childclone", "false");
+                auto* child = element->GetFirstChild();
+                if (!child) throw std::runtime_error("Original childclone has no child");
+                auto clone = child->Clone();
+                clone->SetClass("clone", true);
+                element->InsertBefore(std::move(clone), child);
+            }
+        }
+    }
 
     JNIEnv* env() const {
         JNIEnv* result = nullptr;
@@ -156,19 +195,18 @@ struct Session final : Rml::RenderInterface, Rml::SystemInterface, Rml::FileInte
         Rml::SetSystemInterface(this); Rml::SetRenderInterface(this); Rml::SetFileInterface(this);
         initialized = Rml::Initialise();
         if (!initialized || failed) throw std::runtime_error("RmlUi initialization failed");
+        Rml::Factory::RegisterEventListenerInstancer(&scriptInstancer);
         if (!Rml::LoadFontFace({font.data(),font.size()}, "Droid Sans Fallback", Rml::Style::FontStyle::Normal))
             throw std::runtime_error("RmlUi font loading failed");
         context = Rml::CreateContext("rw-rmlui", {width,height});
         if (!context) throw std::runtime_error("RmlUi context creation failed");
         context->SetDensityIndependentPixelRatio(density);
-        context->AddEventListener("click", this);
     }
     ~Session() override {
         JNIEnv* e = env();
         if (!e) return;
         capture();
         closing = true;
-        if (context) context->RemoveEventListener("click", this);
         // 先释放 RmlUi，再释放回调和字体；清理中的 Java 异常不会中断其他资源释放。
         if (initialized) Rml::Shutdown();
         Rml::SetSystemInterface(nullptr); Rml::SetRenderInterface(nullptr); Rml::SetFileInterface(nullptr);
@@ -289,18 +327,6 @@ struct Session final : Rml::RenderInterface, Rml::SystemInterface, Rml::FileInte
     }
     size_t Tell(Rml::FileHandle h) override { auto it=files.find(h); return it==files.end()?0:it->second.position; }
     size_t Length(Rml::FileHandle h) override { auto it=files.find(h); return it==files.end()?0:it->second.data.size(); }
-    void ProcessEvent(Rml::Event& event) override {
-        if(!allowed()) return;
-        for(auto* element=event.GetTargetElement();element;element=element->GetParentNode()) {
-            // 点击文字可冒泡到按钮；布局容器的 id 不是业务动作。
-            if(element->GetTagName() != "button") continue;
-            if(element->HasAttribute("disabled") || element->GetId().empty()) return;
-            jstring id=javaString(env(),element->GetId());
-            if(!capture()) call(action,id);
-            if(id) env()->DeleteLocalRef(id);
-            break;
-        }
-    }
     int modifiers() const {
         using namespace Rml::Input;
         return locks | ((pressed[59]||pressed[60])?KM_SHIFT:0) | ((pressed[113]||pressed[114]||pressed[129]||pressed[130])?KM_CTRL:0)
@@ -364,22 +390,52 @@ JNIEXPORT jlong JNICALL JNI_NAME(create)(JNIEnv* e,jclass,jobject cb,jbyteArray 
         activeHandle=nextHandle++; active=std::move(session); result=activeHandle;
     }); return result;
 }
-JNIEXPORT void JNICALL JNI_NAME(loadDocument)(JNIEnv* e,jclass,jlong h,jstring rml,jboolean resetInput) {
-    boundary(e,[&] { auto& s=require(h); auto text=utf8(e,rml); if(e->ExceptionCheck()) return;
-        if (resetInput) {
-            // 先移出旧文档再释放，避免切页时给旧按钮发送 click。
-            s.context->ProcessMouseLeave();
-            s.context->ProcessMouseButtonUp(0, 0);
-            s.pressed.fill(false);
-        }
-        auto* document=s.context->LoadDocumentFromMemory(text);
-        if(!document || s.failed) throw std::runtime_error("RmlUi document loading failed");
-        if(s.document) s.document->Close();
-        s.document=document; document->Show(); s.context->Update(); });
-}
 JNIEXPORT void JNICALL JNI_NAME(render)(JNIEnv* e,jclass,jlong h) {
     boundary(e,[&] { auto& s=require(h); if(!s.context->Update()) throw std::runtime_error("RmlUi update failed");
         if(!s.failed && !s.context->Render()) throw std::runtime_error("RmlUi render failed"); });
+}
+JNIEXPORT void JNICALL JNI_NAME(loadDocumentPath)(JNIEnv* e,jclass,jlong h,jstring path) {
+    boundary(e,[&] { auto& s=require(h); auto source=utf8(e,path); if(e->ExceptionCheck()) return;
+        s.context->ProcessMouseLeave(); s.context->ProcessMouseButtonUp(0,0); s.pressed.fill(false);
+        auto* document=s.context->LoadDocument(source);
+        if(!document || s.failed) throw std::runtime_error("RmlUi document path loading failed: " + source);
+        s.prepareDocument(*document);
+        if(s.document) s.document->Close();
+        s.document=document; document->Show(); s.context->Update(); });
+}
+JNIEXPORT jstring JNICALL JNI_NAME(getAttribute)(JNIEnv* e,jclass,jlong h,jstring id,jstring name) {
+    jstring result=nullptr; boundary(e,[&] { auto& s=require(h);
+        auto* element=s.document?s.document->GetElementById(utf8(e,id)):nullptr;
+        if(!element) return;
+        const auto attribute=utf8(e,name);
+        if(attribute=="value") {
+            if(auto* control=dynamic_cast<Rml::ElementFormControl*>(element)) { result=javaString(e,control->GetValue()); return; }
+        }
+        if(!element->HasAttribute(attribute)) return;
+        result=javaString(e,element->GetAttribute<Rml::String>(attribute,"")); }); return result;
+}
+JNIEXPORT void JNICALL JNI_NAME(setAttribute)(JNIEnv* e,jclass,jlong h,jstring id,jstring name,jstring value) {
+    boundary(e,[&] { auto& s=require(h); auto* element=s.document?s.document->GetElementById(utf8(e,id)):nullptr;
+        if(!element) throw std::invalid_argument("RmlUi element not found");
+        const auto attribute=utf8(e,name), content=utf8(e,value);
+        if(attribute=="value") {
+            if(auto* control=dynamic_cast<Rml::ElementFormControl*>(element)) { control->SetValue(content); return; }
+        }
+        if(attribute=="checked" && content=="false") element->RemoveAttribute(attribute);
+        else element->SetAttribute(attribute,content); });
+}
+JNIEXPORT jstring JNICALL JNI_NAME(getInnerRml)(JNIEnv* e,jclass,jlong h,jstring id) {
+    jstring result=nullptr; boundary(e,[&] { auto& s=require(h); auto* element=s.document?s.document->GetElementById(utf8(e,id)):nullptr;
+        if(!element) return;
+        result=javaString(e,element->GetInnerRML()); }); return result;
+}
+JNIEXPORT void JNICALL JNI_NAME(setInnerRml)(JNIEnv* e,jclass,jlong h,jstring id,jstring value) {
+    boundary(e,[&] { auto& s=require(h); auto* element=s.document?s.document->GetElementById(utf8(e,id)):nullptr;
+        if(!element) throw std::invalid_argument("RmlUi element not found"); element->SetInnerRML(utf8(e,value)); });
+}
+JNIEXPORT jboolean JNICALL JNI_NAME(escape)(JNIEnv* e,jclass,jlong h) {
+    jboolean result=false; boundary(e,[&] { auto& s=require(h); if(!s.document) return;
+        if(auto* element=s.document->QuerySelector("[click_on_escape]")) { element->Click(); result=true; } }); return result;
 }
 JNIEXPORT void JNICALL JNI_NAME(resize)(JNIEnv* e,jclass,jlong h,jint w,jint height,jfloat density) {
     boundary(e,[&] { auto& s=require(h); dimensions(w,height,density); s.context->SetDimensions({w,height}); s.context->SetDensityIndependentPixelRatio(density); });

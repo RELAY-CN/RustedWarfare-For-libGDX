@@ -57,7 +57,7 @@ class AndroidGameApplication(
                 check(id != 0) { "Missing original image: $name" }
                 return activity.resources.openRawResource(id).use { it.readBytes() }
             }
-        }, AndroidPluginLoader(activity).loader, uiId, protocolId, storage = AndroidPluginStorage(activity))
+        }, activity.pluginLoader.loader, uiId, protocolId, storage = AndroidPluginStorage(activity))
         ui = GameUiController(plugins.client, this)
         ui.replace(plugins.createUi(uiId))
         Gdx.input.setCatchKey(Input.Keys.BACK, true)

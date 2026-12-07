@@ -17,8 +17,13 @@ configure(subprojects.filter { it.path != ":Java-Doc" }) {
             forRepositories(if (frameworkLocal) mavenLocal() else maven("https://jitpack.io"))
             filter {
                 includeGroup(BuildDependencies.FRAMEWORK_GROUP)
-                includeModule(if (frameworkLocal) "kim.der.relay-cn" else "com.github.RELAY-CN", "ASM-Framework")
+                if (frameworkLocal) includeModule("kim.der.relay-cn", "ASM-Framework")
             }
+        }
+        // 本地 Framework 可以固定远端 ASM，两个依赖的解析来源不能由一个开关耦合。
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter { includeModule("com.github.RELAY-CN", "ASM-Framework") }
         }
     }
     extensions.configure<JavaPluginExtension> {
@@ -28,4 +33,8 @@ configure(subprojects.filter { it.path != ":Java-Doc" }) {
     extensions.configure<KotlinJvmProjectExtension> {
         compilerOptions.jvmTarget = JvmTarget.JVM_1_8
     }
+}
+
+configure(subprojects.filter { it.path.startsWith(":UI-Plugin:") }) {
+    apply<UiPluginPackaging>()
 }

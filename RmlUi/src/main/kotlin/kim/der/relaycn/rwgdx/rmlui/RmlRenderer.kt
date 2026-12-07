@@ -15,7 +15,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /** 资源句柄不暴露 GL id；所有回调与资源生命周期均由渲染线程串行执行。 */
-class RmlRenderer(private val action: (String) -> Unit) : RmlCallbacks, AutoCloseable {
+class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, private val action: (String) -> Unit) : RmlCallbacks, AutoCloseable {
     private data class Image(val pixels: Pixmap, val texture: Texture)
     private val geometry = linkedMapOf<Long, List<Mesh>>()
     private val images = linkedMapOf<Long, Image>()
@@ -241,6 +241,7 @@ class RmlRenderer(private val action: (String) -> Unit) : RmlCallbacks, AutoClos
     }
 
     override fun readFile(path: String): ByteArray {
+        resourceReader?.let { return it(path) }
         val normalized = path.replace('\\', '/').removePrefix("./")
         require(normalized.isNotBlank() && !normalized.startsWith('/') && !Regex("^[A-Za-z]:").containsMatchIn(normalized) && normalized.split('/').none { it == ".." }) { "Invalid RmlUi internal resource '$path'" }
         val file = Gdx.files.internal(normalized)

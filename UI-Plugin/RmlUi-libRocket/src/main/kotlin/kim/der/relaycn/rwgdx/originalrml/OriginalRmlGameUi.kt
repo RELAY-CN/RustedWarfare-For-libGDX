@@ -1,0 +1,167 @@
+package kim.der.relaycn.rwgdx.originalrml
+
+import com.badlogic.gdx.Application
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.Input
+import kim.der.relaycn.rwframework.ui.*
+import kim.der.relaycn.rwgdx.graphics.GameFonts
+import kim.der.relaycn.rwgdx.rmlui.RmlNative
+import kim.der.relaycn.rwgdx.rmlui.RmlRenderer
+import java.util.Properties
+
+/** 保留原 RML/RCSS 的文档结构与相对路径，不生成替代菜单。 */
+class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
+    private lateinit var client: GameClient
+    private lateinit var host: UiHost
+    private var state = GameSnapshot()
+    private var renderer: RmlRenderer? = null
+    private var native = 0L
+    private var paused = false
+    private var document = "gui/mainMenu.rml"
+    private val history = ArrayDeque<String>()
+    private val scripts = ArrayDeque<String>()
+    private val translations = Properties()
+    private lateinit var interpreter: OriginalGameScripts
+    override val showsGameBackground = true
+
+    override fun attach(client: GameClient, host: UiHost) {
+        check(renderer == null)
+        this.client = client; this.host = host; state = client.snapshot()
+        interpreter = OriginalGameScripts(client, this, ::invoke) { message -> host.post(Runnable { Gdx.app.error("OriginalRmlUi", message) }) }
+        Gdx.files.internal("translations/Strings.properties").reader("UTF-8").use { translations.load(it) }
+        val localized = Gdx.files.internal("translations/Strings_zh_cn.properties")
+        if (localized.exists()) localized.reader("UTF-8").use { translations.load(it) }
+        createContext()
+    }
+
+    private fun createContext() {
+        val target = RmlRenderer(::readResource) { action ->
+            check(action.startsWith("script:")) { "Unexpected original RML action: $action" }
+            // JNI 正在分发事件时只入队；DOM/切页必须等 native 栈返回。
+            scripts.addLast(action.removePrefix("script:"))
+        }
+        renderer = target
+        target.resize(host.width.coerceAtLeast(1), host.height.coerceAtLeast(1))
+        native = RmlNative.create(target, GameFonts.resolve().readBytes(), host.width.coerceAtLeast(1), host.height.coerceAtLeast(1), host.density.coerceAtLeast(1f))
+        RmlNative.loadDocumentPath(native, document)
+        interpreter.documentLoaded(document)
+        drainScripts()
+    }
+
+    private fun readResource(path: String): ByteArray {
+        val normalized = originalResourcePath(path)
+        val bytes = Gdx.files.internal(normalized).readBytes()
+        if (!normalized.endsWith(".rml") && !normalized.endsWith(".rcss")) return bytes
+        var text = bytes.toString(Charsets.UTF_8)
+        // libRocket 的字体名称映射到已加载的同一字体，保留原文档与样式规则。
+        text = Regex("font-family\\s*:[^;]+;").replace(text, "font-family: Droid Sans Fallback;")
+        if (normalized.endsWith(".rml")) {
+            text = Regex("\\$\\{([^}]+)}").replace(text) { match ->
+                val expression = match.groupValues[1]
+                val value = if (expression.startsWith("i:")) {
+                    checkNotNull(translations.getProperty(expression.removePrefix("i:"))) { "Missing original translation: $expression" }
+                } else interpreter.evaluate(expression)?.toString().orEmpty()
+                escape(value)
+            }
+            // 隐藏的原版地图模板不是图片资源，列表由 typed 地图快照填充。
+            text = text.replace("src=\"_IMG_\"", "")
+            text = Regex("<body(?![^>]*\\bid=)").replace(text, "<body id=\"body\"")
+        }
+        return text.toByteArray(Charsets.UTF_8)
+    }
+
+    private fun invoke(name: String, args: List<Any?>): Any? = when (name) {
+        "isIOS" -> Gdx.app.type == Application.ApplicationType.iOS
+        "isDesktop" -> Gdx.app.type == Application.ApplicationType.Desktop
+        "isMobile" -> Gdx.app.type == Application.ApplicationType.Android || Gdx.app.type == Application.ApplicationType.iOS
+        "isLinux" -> System.getProperty("os.name").startsWith("Linux")
+        "isMac" -> System.getProperty("os.name").startsWith("Mac")
+        "isVersionBeta" -> false
+        "getVersionName" -> "1.15"
+        "fullVersionOnlyStyle" -> ""
+        "open", "openAfterHelpPopup", "openIfNotDemo" -> { open(args.first() as String); null }
+        "delayedOpenNoHistory" -> { open(args.first() as String, false); null }
+        "backOrClose", "back" -> { if (history.isNotEmpty()) open(history.removeLast(), false) else open("mainMenu.rml", false); null }
+        "exit", "askQuitGame" -> { host.requestExit(); null }
+        "resumeNonMenu", "resume" -> { submit(GameCommand.ResumeGame); null }
+        "setPageMinWidthAndHeight" -> {
+            require(args.size == 2 && args.all { it is Double && it > 0 })
+            RmlNative.setAttribute(native, "body", "style", "max-width: 100%; max-height: 100%;")
+            null
+        }
+        "onShowNewScreen" -> { Gdx.input.setOnscreenKeyboardVisible(false); null }
+        else -> error("Original RML script is not implemented: $name($args), document=$document")
+    }
+
+    private fun open(path: String, remember: Boolean = true) {
+        require(!path.contains("..") && !path.contains(':') && !path.startsWith('/')) { "Invalid original document: $path" }
+        val next = if (path.startsWith("gui/")) path else "gui/$path"
+        if (remember) history.addLast(document)
+        scripts.clear()
+        document = next
+        RmlNative.loadDocumentPath(native, next)
+        interpreter.documentLoaded(next)
+    }
+
+    override fun openDocument(path: String) = open(path)
+    override fun getAttribute(elementId: String, name: String) = RmlNative.getAttribute(native, elementId, name)
+    override fun setAttribute(elementId: String, name: String, value: String) = RmlNative.setAttribute(native, elementId, name, value)
+    override fun getInnerRml(elementId: String) = RmlNative.getInnerRml(native, elementId)
+    override fun setInnerRml(elementId: String, rml: String) = RmlNative.setInnerRml(native, elementId, rml)
+
+    private fun drainScripts() {
+        var count = 0
+        while (scripts.isNotEmpty()) {
+            check(count++ < 100) { "Original RML event loop in $document" }
+            interpreter.execute(scripts.removeFirst())
+        }
+    }
+
+    private fun submit(command: GameCommand) = client.submit(command) { result ->
+        if (result is CommandResult.Rejected) Gdx.app.error("OriginalRmlUi", result.message)
+    }
+
+    override fun onSnapshot(snapshot: GameSnapshot) { state = snapshot }
+    override fun onEvent(event: GameEvent) {
+        if (event is GameEvent.Error) Gdx.app.error("OriginalRmlUi", event.message)
+    }
+    override fun resize(width: Int, height: Int) {
+        if (native == 0L || width <= 0 || height <= 0) return
+        renderer!!.resize(width, height)
+        RmlNative.resize(native, width, height, host.density.coerceAtLeast(1f))
+    }
+    override fun render(deltaSeconds: Float) {
+        if (paused || native == 0L || state.phase == GamePhase.PLAYING) return
+        interpreter.update(deltaSeconds)
+        drainScripts()
+        val target = renderer!!
+        target.begin()
+        try { RmlNative.render(native) } finally { target.end() }
+        drainScripts()
+    }
+    override fun input(event: UiInput): Boolean {
+        if (paused || native == 0L) return false
+        val back = event is UiInput.KeyDown && (event.keyCode == Input.Keys.ESCAPE || event.keyCode == Input.Keys.BACK)
+        if (state.phase == GamePhase.PLAYING) { if (back) submit(GameCommand.PauseGame); return back }
+        when (event) {
+            is UiInput.KeyDown -> if (back) RmlNative.escape(native) else RmlNative.key(native, event.keyCode, true)
+            is UiInput.KeyUp -> RmlNative.key(native, event.keyCode, false)
+            is UiInput.Character -> RmlNative.text(native, event.value.toString())
+            is UiInput.PointerMove -> RmlNative.pointerMove(native, event.x, event.y)
+            is UiInput.PointerDrag -> if (event.pointer == 0) RmlNative.pointerMove(native, event.x, event.y)
+            is UiInput.PointerDown -> if (event.pointer == 0) { RmlNative.pointerMove(native, event.x, event.y); RmlNative.pointerButton(native, event.button, true) }
+            is UiInput.PointerUp -> if (event.pointer == 0) { RmlNative.pointerMove(native, event.x, event.y); RmlNative.pointerButton(native, event.button, false) }
+            is UiInput.Scroll -> RmlNative.scroll(native, event.x, event.y)
+        }
+        drainScripts()
+        return true
+    }
+    override fun pause() { paused = true }
+    override fun resume() { if (paused) { destroyContext(); scripts.clear(); createContext(); paused = false } }
+    private fun destroyContext() {
+        val old = native; native = 0
+        try { if (old != 0L) RmlNative.destroy(old) } finally { renderer?.close(); renderer = null }
+    }
+    override fun close() { destroyContext(); scripts.clear(); history.clear() }
+    private fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+}
