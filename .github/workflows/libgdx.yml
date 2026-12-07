@@ -71,6 +71,8 @@ jobs:
           test -f "$RUNNER_TEMP/android-inputs/original.apk"
           test -f "$RUNNER_TEMP/android-inputs/original.jar"
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install Android native tools
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
@@ -106,7 +108,11 @@ jobs:
         with:
           gradle-version: '9.2.1'
       - uses: android-actions/setup-android@v3
+        if: matrix.plugin != 'libRocket'
+        with:
+          packages: platform-tools
       - name: Install Android tools
+        if: matrix.plugin != 'libRocket'
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
           sudo apt-get update && sudo apt-get install -y ninja-build
