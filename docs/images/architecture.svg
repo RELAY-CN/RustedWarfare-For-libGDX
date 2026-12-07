@@ -19,7 +19,7 @@
   <path d="M850 360V266H500" class="line"/><text x="620" y="246" class="s">subscribe → UiHost.post</text>
   <rect x="40" y="360" width="460" height="98" rx="12" fill="#1e3549" stroke="#547d98"/>
   <text x="62" y="396" class="h">GameUi · Classic / Scene2D / RmlUi</text>
-  <text x="62" y="431" class="s">插件注册界面；兼容 GameUiFactory</text>
+  <text x="62" y="431" class="s">声明发现 → 选定插件 → 注册 GameUiFactory</text>
   <path d="M500 410H660" class="line"/><text x="519" y="391" class="s">submit 命令</text>
   <rect x="660" y="360" width="500" height="98" rx="12" fill="#1e3549" stroke="#547d98"/>
   <text x="682" y="396" class="h">PluginGameClient</text>
@@ -36,7 +36,7 @@
   <rect x="40" y="660" width="460" height="98" rx="12" fill="#153e42" stroke="#7dd3cf"/>
   <text x="62" y="696" class="h">平台 renderer → Core 图形适配</text>
   <text x="62" y="731" class="s">GdxCanvas / GdxImage / GdxPaint → libGDX</text>
-  <text x="40" y="812" class="s">协议选择：显式 rw.protocol → 插件首选 → legacy；自定义协议自行实现其业务路径。</text>
+  <text x="40" y="812" class="s">协议选择：rw.protocol 显式指定，省略时使用 legacy；只装载选定插件及其依赖。</text>
   <text x="40" y="845" class="s">RmlUi 自有 JNI 绘制路径；原生库支持范围与构建步骤见构建文档。</text>
   <text x="40" y="878" class="s">Desktop-LwJGL3 是独立的 Slick / libRocket 兼容模块，不在上方官方 libGDX 宿主路径中。</text>
 </svg>
