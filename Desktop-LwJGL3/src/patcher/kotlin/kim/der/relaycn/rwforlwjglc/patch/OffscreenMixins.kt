@@ -7,29 +7,30 @@ import kim.der.relaycn.asm.api.annotation.InjectionPoint
 import kim.der.relaycn.asm.api.annotation.Overwrite
 import kim.der.relaycn.asm.api.annotation.Shadow
 import kim.der.relaycn.asm.data.AsmInfo
+import kim.der.relaycn.asm.data.MixinAnnotations
+import kim.der.relaycn.asm.data.MixinClass
 import kim.der.relaycn.asm.transformer.AsmTransformer
 import kim.der.relaycn.asm.transformer.TargetClassContext
 import kim.der.relaycn.asm.utils.transformer.ClassFileSource
 import kim.der.relaycn.asm.utils.transformer.ClassHierarchy
-import kim.der.relaycn.rwforlwjglc.runtime.GeneratedTextureFactory
-import kim.der.relaycn.rwforlwjglc.runtime.TextureResources
 import org.lwjgl.opengl.GL
 import org.newdawn.slick.opengl.Texture
 
 /** 局部应用桌面资源补丁，不向共享 AsmRegistry 注册后端专用行为。 */
 object OffscreenMixins : AsmTransformer() {
+    private val mixinSource = ClassFileSource.fromLoader(OffscreenMixins::class.java.classLoader)
     private val mixins = listOf(
-        GeneratedTextureFactory::class.java,
-        TextureResources::class.java,
-        GraphicsFactoryMixin::class.java,
-        TextureFinalizerMixin::class.java,
-        SafeBlockMixin::class.java,
-    ).associateBy { it.getAnnotation(AsmMixin::class.java).value }
+        "runtime/GeneratedTextureFactory", "runtime/TextureResources",
+        "patch/GraphicsFactoryMixin", "patch/TextureFinalizerMixin", "patch/SafeBlockMixin",
+    ).map { name ->
+        val internalName = "kim/der/relaycn/rwforlwjglc/$name"
+        MixinClass.read(requireNotNull(mixinSource.read(internalName)) { "Missing Mixin: $internalName" }, mixinSource)
+    }.associateBy { requireNotNull(it.getAnnotation(MixinAnnotations.ASM_MIXIN)).value }
 
-    override fun transform(className: String, classfileBuffer: ByteArray, loader: ClassLoader?): ByteArray {
+    override fun transform(className: String, classfileBuffer: ByteArray, source: ClassFileSource): ByteArray {
         val mixin = mixins[className] ?: return classfileBuffer
         val (node, reader) = readClassWithReader(className, classfileBuffer)
-        val hierarchy = ClassHierarchy(ClassFileSource.fromLoader(loader), node)
+        val hierarchy = ClassHierarchy(source, node)
         check(TargetClassContext(className, node, AsmInfo(mixin, listOf(className)), hierarchy).applyAsm()) {
             "Offscreen mixin ${mixin.simpleName} did not transform $className"
         }

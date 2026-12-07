@@ -2,6 +2,7 @@ package kim.der.relaycn.rwforlwjglc.patch
 
 import kim.der.relaycn.rwframework.patch.DesktopGameJar
 import kim.der.relaycn.rwframework.patch.patchDesktopMenu
+import kim.der.relaycn.asm.utils.transformer.ClassFileSource
 import java.io.File
 import java.nio.file.Path
 
@@ -20,7 +21,7 @@ object GamePatcher {
         ) { type, bytes, hierarchy ->
             val desktop = patchDesktopMenu(type, bytes, hierarchy)
             val offscreen = OffscreenBindings.apply(type, desktop)
-            LegacyBindings.remap(OffscreenMixins.transform(type, offscreen, hierarchy))
+            LegacyBindings.remap(OffscreenMixins.transform(type, offscreen, ClassFileSource.fromLoader(hierarchy)))
         }
     }
 }
