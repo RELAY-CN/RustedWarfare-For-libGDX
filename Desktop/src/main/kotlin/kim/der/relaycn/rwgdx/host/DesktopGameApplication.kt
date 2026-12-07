@@ -95,15 +95,16 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
         view = DesktopGameView(menu)
         engine.a(null, view, true)
         client = DesktopGameClient(engine, view, this)
-        pluginLoader = DesktopPluginLoader(File(System.getProperty("rw.plugins", "plugins")))
+        pluginLoader = DesktopPluginLoader(DesktopPluginLoader.directory())
+        val uiId = System.getProperty("rw.ui", "classic")
         plugins = GdxPlugins(client, this, object : UiAssets {
             override fun image(name: String): ByteArray {
                 require(name.matches(Regex("[a-z0-9_]+")))
                 return Gdx.files.internal("res/drawable/$name.png").readBytes()
             }
-        }, pluginLoader.loader, System.getProperty("rw.protocol"))
+        }, pluginLoader.loader, uiId, System.getProperty("rw.protocol"))
         ui = GameUiController(plugins.client, this)
-        ui.replace(plugins.createUi(System.getProperty("rw.ui", "classic")))
+        ui.replace(plugins.createUi(uiId))
         Gdx.input.inputProcessor = object : InputAdapter() {
             override fun keyDown(keycode: Int) = input(UiInput.KeyDown(keycode)) {
                 if (gameKeys.add(keycode)) engine.b(keycode, true)

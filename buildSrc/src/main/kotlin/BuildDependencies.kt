@@ -7,7 +7,7 @@ object BuildDependencies {
 
     /** 按显式的 frameworkLocal 参数选择本地发布，否则锁定已发布修订。 */
     fun framework(project: Project, module: String): String {
-        val version = if (project.providers.gradleProperty("frameworkLocal").isPresent) "local" else "ef0213253d"
+        val version = if (project.providers.gradleProperty("frameworkLocal").isPresent) "local" else "ae0c22244d"
         return "$FRAMEWORK_GROUP:$module:$version"
     }
 }

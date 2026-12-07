@@ -215,8 +215,14 @@ tasks.register("assembleUnsigned") {
     outputs.file(unsigned)
     doLast {
         val services = linkedMapOf<String, LinkedHashSet<String>>()
+        val pluginDeclarations = linkedMapOf<String, ByteArray>()
         (configurations.runtimeClasspath.get().files + tasks.jar.get().archiveFile.get().asFile).forEach { jarFile ->
             ZipFile(jarFile).use { jar ->
+                jar.entries().asSequence().filter { !it.isDirectory && it.name.startsWith("META-INF/rw-plugins/") }
+                    .forEach { entry ->
+                        check(entry.name !in pluginDeclarations) { "Duplicate plugin declaration: ${entry.name}" }
+                        pluginDeclarations[entry.name] = jar.getInputStream(entry).use { it.readBytes() }
+                    }
                 jar.entries().asSequence().filter { !it.isDirectory && it.name.startsWith("META-INF/services/") }
                     .forEach { entry ->
                         jar.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { input ->
@@ -277,6 +283,11 @@ tasks.register("assembleUnsigned") {
                 services.forEach { (name, providers) ->
                     out.putNextEntry(ZipEntry(name))
                     out.write((providers.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8))
+                    out.closeEntry()
+                }
+                pluginDeclarations.forEach { (name, bytes) ->
+                    out.putNextEntry(ZipEntry(name))
+                    out.write(bytes)
                     out.closeEntry()
                 }
                 androidNatives.files.forEach { nativeJar ->

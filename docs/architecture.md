@@ -28,13 +28,23 @@ Framework 的 `API` 定义 `GameClient`、`GameUi`、`UiHost` 和 `GameUiControl
 
 默认界面 `classic` 由 `ClassicUiPlugin` 注册，使用原版素材和 Scene2D 控件呈现近似原版的样式。标准 Scene2D 工厂的 ID 为 `libgdx`，RmlUi 的 ID 为 `rmlui`。三种界面均提供单人、建房、加入、房间、地图、设置与暂停页。桌面和 Android 的 `GameClient` 将 UI 命令接到各自的原版引擎，覆盖房间配置、队伍与观战、踢人、开局、聊天及设置保存。入房使用异步连接，并处理取消、握手超时与过期回调。
 
-新插件实现 Framework 的 `GamePlugin`，在加载时注册 `GameUiFactory`、设置或协议工厂，并在 classpath 上提供以下 `ServiceLoader` 描述文件。
+新插件继承 Framework 的 `BaseGamePlugin` 并提供公开无参构造，在加载时注册 `GameUiFactory`、设置或协议工厂。宿主只按文本读取以下入口索引，不提前构造未选插件。
 
 ```text
 META-INF/services/kim.der.relaycn.rwframework.plugin.GamePlugin
 ```
 
-文件中填写插件实现类的全限定名。旧的 `META-INF/services/kim.der.relaycn.rwframework.ui.GameUiFactory` 描述文件仍可使用，由内置适配插件注册工厂。桌面默认从当前工作目录的 `plugins/` 加载外部 JAR，可通过 `-Drw.plugins=<目录>` 指定其他目录。通过 `rw.ui` 选择工厂。
+索引填写入口类的全限定名，同时提供唯一的 `META-INF/rw-plugins/<全限定入口类名>.properties`：
+
+```properties
+id=example.ui
+version=1.0
+apiVersion=1
+entryPoint=example.ui.ExampleUiPlugin
+uiIds=my-ui
+```
+
+可选 `requires` 和 `protocolIds` 使用逗号分隔。声明须与实际 descriptor 和贡献一致；只校验并构造被选 UI、协议及其依赖。旧 `GameUiFactory` 索引需要迁移到插件入口。桌面默认从实际游戏 JAR 同级的 `plugins/` 加载外部 JAR，可用 `-Drw.plugins=<目录>` 覆盖。通过 `rw.ui` 选择工厂。
 
 ```shell
 java -Drw.ui=my-ui -jar game-lib.jar
@@ -46,7 +56,7 @@ java -Drw.ui=my-ui -jar game-lib.jar
 
 ## 协议扩展
 
-宿主按显式 `rw.protocol`、插件声明的首选协议、`legacy` 的顺序选择协议工厂。`legacy` 直接使用平台原客户端；显式指定不存在的工厂会报错。协议插件提供 `GameClient` 和帧回调，可扩展房间操作、设置与网络行为。现有发行包默认使用原版协议，BetterProtocol 状态同步插件仍在开发。
+宿主通过 `rw.protocol` 显式选择协议工厂，省略时使用 `legacy` 原版协议；指定不存在的工厂会报错。发现阶段不执行插件代码来推断首选协议。协议插件提供 `GameClient` 和帧回调，可扩展房间操作、设置与网络行为。BetterProtocol 状态同步插件仍在开发。
 
 ## RmlUi
 
