@@ -1,6 +1,8 @@
 # Rusted Warfare · libGDX
 
-用 libGDX 运行《铁锈战争》1.15 的桌面和 Android 客户端，复用原版游戏逻辑、地图与素材。两端默认加载 Classic UI 插件，以原版素材呈现菜单，也可选择标准 Scene2D 或 RmlUi 界面。菜单通过 `GameUi` 提供选图、建房、入房、房间配置、聊天、设置、暂停与返回房间等操作。
+用 libGDX 运行《铁锈战争》1.15 的桌面和 Android 客户端，复用原版游戏逻辑、地图与素材。`UI-Plugin/` 提供五个独立界面模块：libRocket、RmlUi-libRocket、MaterialDesign、HumanInterfaceGuidelines 和 FluentDesign，默认选择 `rmlui`。游戏启动页负责安装和选择外部插件，界面通过 Framework 的 `GameUi`、`GameClient` 和 `GameContent` 接入业务。
+
+五模块正在整合。原版文档脚本、完整内容能力和跨平台运行仍需验证，下面的运行截图记录此前客户端的实测状态。
 
 ## 运行画面
 
@@ -13,6 +15,16 @@ Android 9 x86-64 模拟器已从 Classic UI 菜单进入单人地图 *1v3 Island
 ![Android 9 上的 1v3 Island 单人对局和工程车建造栏](docs/images/android-1v3-island.png)
 
 ## 文档
+
+| 模块 | 介绍 |
+| --- | --- |
+| [Core](Core/README.md) | 共用绘图、Scene2D 页面与插件接入 |
+| [Desktop](Desktop/README.md) | 桌面宿主、游戏组包和插件选择 |
+| [Android](Android/README.md) | Android 宿主、资源组包和 APK 插件 |
+| [RmlUi](RmlUi/README.md) | JNI 与 libGDX 渲染桥 |
+| [UI-Plugin](UI-Plugin/README.md) | 五个独立界面的介绍、构建和安装 |
+| [Java-Doc](Java-Doc/README.md) | 聚合模块 API 文档 |
+| [Desktop-LwJGL3](Desktop-LwJGL3/README.md) | Slick / libRocket 兼容路径的技术探索 |
 
 - [构建与运行](docs/build.md)
 - [架构与 UI 替换](docs/architecture.md)

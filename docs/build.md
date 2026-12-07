@@ -41,27 +41,27 @@ gradle :RmlUi:buildNative
 
 构建目录为 `RmlUi/build/native/`，动态库位置随 CMake 生成器与平台变化；将实际产物路径传给下面的 `rw.rmlui.library`。
 
-默认界面为 Classic UI 插件（`classic`），以原版素材绘制 Scene2D 控件。使用 `-Drw.ui=libgdx` 可选择标准 Scene2D 界面。桌面包也包含 RmlUi 工厂。准备与 JVM 架构匹配的 JNI 动态库后，在游戏目录运行以下命令。
+五个插件从 `UI-Plugin/` 分别构建，游戏 JAR 同级 `plugins/` 保存选用的插件 JAR。默认选择 `rmlui`；其他 ID 为 `librocket`、`material`、`hig`、`fluent`。缺少默认插件时，桌面显示安装和选择入口。准备 RmlUi 插件及与 JVM 架构匹配的 JNI 动态库后，可运行以下命令。
 
 ```shell
 java -Drw.ui=rmlui -Drw.rmlui.library=/absolute/path/librw_rmlui.so -jar game-lib.jar
 ```
 
-`rw.rmlui.library` 指定动态库的绝对路径，省略时通过 `System.loadLibrary("rw_rmlui")` 查找。Linux x86 和 x86-64 的 JNI 库均已编译。原生构建任务为 `:RmlUi:buildNative`。[Gradle 声明](../RmlUi/build.gradle.kts) · [CMake 配置](../RmlUi/Native/CMakeLists.txt)
+`rw.rmlui.library` 指定动态库的绝对路径。当前插件加载器省略该参数时，桌面从插件 JAR 内的 `META-INF/natives/win-x64/` 或 `linux-x64/` 解包加载，Android 使用 `System.loadLibrary("rw_rmlui")`。桌面 JNI 分发包通过 `:UI-Plugin:RmlUi-libRocket:bundleDesktop` 生成，具体产物和检查命令见[插件 README](../UI-Plugin/RmlUi-libRocket/README.md)。Linux x86 的库需显式配置路径及匹配的 JVM。原生构建任务为 `:RmlUi:buildNative`。[Gradle 声明](../RmlUi/build.gradle.kts) · [CMake 配置](../RmlUi/Native/CMakeLists.txt)
 
 桌面原生任务使用 PATH 中的 CMake，支持 `-PrmluiSourceDir=<源码目录>` 和以分号分隔的 `-PnativeCmakeArgs=<CMake参数>`。Linux x86 JNI 库需要 32 位 JVM 和对应后端依赖，当前桌面发行包使用 x86-64 后端。
 
-Android 在创建 Activity 时读取 `rw.ui` Intent 参数。结束已有实例后可用以下命令选择 RmlUi，也可将 `rmlui` 换成 `classic` 或 `libgdx`。
+Android 启动页支持导入插件 APK、选择已安装的插件应用、打开配置页和删除导入项。Activity 也接受 `rw.ui` Intent 参数，例如选择 RmlUi：
 
 ```shell
 adb shell am start -n com.corrodinggames.rts.relaycn.libgdx/kim.der.relaycn.rwgdx.host.RwGdxActivity --es rw.ui rmlui
 ```
 
-外部插件的打包、加载目录与存储方式见[插件说明](architecture.md#替换-ui)。
+外部插件的模块介绍、构建任务和产物见 [UI-Plugin](../UI-Plugin/README.md)，加载目录与存储方式见[插件说明](architecture.md#替换-ui)。
 
 ## Android
 
-Android 构建使用 1.15 原版 APK、从该 APK 提取并转换的游戏类 JAR、Android SDK Platform 35 和 Build Tools 35.0.0。APK 用于资源处理和组包，游戏类 JAR 提供编译接口。完整打包还需要 NDK r28c、CMake 3.24 或更高版本和 Ninja，以构建四种 ABI 的 RmlUi JNI 库。
+Android 构建使用 1.15 原版 APK、从该 APK 提取并转换的游戏类 JAR、Android SDK Platform 35 和 Build Tools 35.0.0。APK 用于资源处理和组包，游戏类 JAR 提供编译接口。独立 RmlUi 插件还需要 NDK r28c、CMake 3.24 或更高版本和 Ninja，以构建四种 ABI 的 JNI 库。
 
 | 参数 | 用途 |
 | --- | --- |
@@ -86,21 +86,21 @@ gradle :Core:compileKotlin :Android:classes -PframeworkLocal "-PoriginalAndroidJ
 gradle :Android:bundleDebug -PframeworkLocal "-PoriginalAndroidJar=/games/android-1.15.jar" "-PoriginalApk=/games/RustedWarfare-1.15.apk" "-PandroidSdk=/opt/android-sdk" "-PandroidNdk=/opt/android-ndk-r28c"
 ```
 
-`RwGdxActivity` 通过 `DefaultAndroidGameIntegration` 创建渲染器和游戏客户端。打包任务合并 DEX、插件和 UI 工厂注册，以及 `armeabi-v7a`、`arm64-v8a`、`x86`、`x86_64` 的 libGDX 与 RmlUi 动态库，随后执行对齐与调试签名。APK 包名为 `com.corrodinggames.rts.relaycn.libgdx`，可以与原版 1.15 同时安装。
+`RwGdxActivity` 通过 `DefaultAndroidGameIntegration` 创建渲染器和游戏客户端。游戏包保留引擎和 libGDX 后端，UI 插件独立发行。APK 包名为 `com.corrodinggames.rts.relaycn.libgdx`，可以与原版 1.15 同时安装。
 
 调试密钥写入 `Android/build/signing/`。后续覆盖安装同包名的调试版本时需沿用这把密钥。
 
 ## GitHub Actions
 
 根目录的 [libgdx.yml](../.github/workflows/libgdx.yml) 在每次 push 时分别构建 Windows x64 和 Linux x64。
-它使用固定的远端 Framework，运行桌面生命周期检查，生成游戏 JAR 与对应平台的 RmlUi JNI 库，分别提供下载。
-游戏 JAR 需要 Java 17 或更新版本及原版素材；默认 Classic UI 不依赖额外的 RmlUi JNI 库。
-选择 RmlUi 时，将下载的 `rw_rmlui.dll` 或 `librw_rmlui.so` 路径传给 `rw.rmlui.library`。
+它使用固定的远端 Framework，运行桌面检查，并独立构建游戏 JAR 和五个插件 JAR。
+游戏 JAR 需要 Java 17 或更新版本及原版素材。RmlUi 的平台插件 JAR 包含对应 JNI 库；Linux 还需要系统 FreeType。也可用 `rw.rmlui.library` 指定本地构建的库。
 
 Android 可在手动运行 **libGDX** 工作流时勾选 `build_android`。先设置仓库 secret `RW_ANDROID_INPUTS_URL`，
 指向根目录包含 `original.apk` 和 `original.jar` 的 ZIP；两者必须是同一份 1.15 APK 及其转换 JAR。
-缺少输入会明确失败。工作流安装 SDK 35、NDK r28c 和 Ninja，运行 Android 检查并生成含四种 ABI 的 APK。
-每次运行生成独立的调试签名；不同运行的 APK 不能直接覆盖安装，需先卸载旧包，卸载会清除其应用数据。
+缺少输入会明确失败。工作流安装 SDK 35、NDK r28c 和 Ninja，运行 Android 检查；游戏与支持 Android 的插件使用同一正式签名。原版 libRocket 当前只提供桌面插件。
+
+正式签名读取 JSON secret `RELAYCN_GITHUBACTION` 的 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`。根目录 `scripts/prepare-signing.py` 将密钥放入 runner 临时目录，密码通过环境变量传给签名工具。`bundleRelease` 生成正式 APK，`bundleDebug` 保留本地调试用途。插件配置页支持 Android 12+ 动态色，选择结果返回宿主。
 
 ## 运行检查
 
