@@ -19,11 +19,7 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            target: win-x64
-            native: RmlUi/build/native/Release/rw_rmlui.dll
           - os: ubuntu-24.04
-            target: linux-x64
-            native: RmlUi/build/native/librw_rmlui.so
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -34,19 +30,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
-      - name: Install Linux native dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libfreetype6-dev
       - name: Build and check desktop
         shell: bash
         run: |
           gradle :Desktop:check :Desktop:bundleGame \
             "-PoriginalDir=$GITHUB_WORKSPACE/Desktop-LwJGL3/libs/1.15" --stacktrace
-          mv Desktop/build/dist/game-lib.jar "Desktop/build/dist/game-lib_${{ matrix.target }}.jar"
       - name: Upload desktop game
+        if: runner.os == 'Linux'
         uses: actions/upload-artifact@v7.0.2
         with:
-          path: Desktop/build/dist/game-lib_${{ matrix.target }}.jar
+          path: Desktop/build/dist/game-lib.jar
           archive: false
           if-no-files-found: error
   android:

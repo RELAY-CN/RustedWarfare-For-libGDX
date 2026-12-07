@@ -14,12 +14,12 @@
 
 ## 构建与安装
 
-按构建指南发布本地依赖，准备包含 `game-lib.jar`、`assets/gui/mainMenu.rml`、翻译和完整字体的原版目录，再从仓库根目录运行。
+按构建指南准备原版 `game-lib.jar` 编译输入，再从仓库根目录运行。运行时使用游戏安装目录中的原版文档、翻译与字体。
 
 ```shell
 gradle :UI-Plugin:libRocket:build :UI-Plugin:libRocket:bundleDesktop -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare"
 ```
 
-产物为 `UI-Plugin/libRocket/build/libs/libRocket.jar`。构建将选定的原版 UI 资源写入 `original-ui/` 并生成索引，字体打包模式当前为 `font/*.ttf`，宿主还需提供运行所用的原版字体资源。
+产物为 `UI-Plugin/libRocket/build/libs/libRocket.jar`。插件直接读取游戏安装目录的 `assets/gui/`、`assets/translations/`、`res/drawable/` 和 `font/`，与引擎共用同一份原版资源。
 
 通过桌面启动页导入 JAR，或放入游戏 JAR 同级 `plugins/`，以 `-Drw.ui=librocket` 选择。入口为 `LibRocketPlugin`，界面实现在 `src/main/kotlin/kim/der/relaycn/rwgdx/librocket/LibRocketGameUi.kt`。本模块的打包规则仅注册桌面发行任务。

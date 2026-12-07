@@ -28,7 +28,11 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         }
         this.client = client; this.host = host; state = client.snapshot()
         interpreter = OriginalGameScripts(client, this, ::invoke) { message -> host.post(Runnable { Gdx.app.error("libRocket", message) }) }
-        val resources = RocketAssets.extract()
+        // 与引擎共用安装目录中的原版资源，避免插件另带一份字体、文档和地图。
+        val resources = File(".").canonicalFile
+        check(File(resources, "assets/gui/mainMenu.rml").isFile) {
+            "Original UI assets missing: run the game from its installation directory ($resources)"
+        }
         File(resources, "assets/translations/Strings.properties").inputStream().use { strings.load(it) }
         val chinese = File(resources, "assets/translations/Strings_zh_cn.properties")
         if (chinese.isFile) chinese.inputStream().use { strings.load(it) }

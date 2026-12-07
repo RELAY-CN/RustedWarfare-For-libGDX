@@ -26,4 +26,4 @@
 
 Android 的四个支持模块提供 `alignApk` 和 `bundleRelease`。前者生成待签名 APK，后者读取正式签名环境变量并生成发行包。通过宿主启动页导入插件，或选择已安装的插件应用。SDK、签名与 NDK 参数见[Android 构建](../docs/build.md#android)。
 
-`android/` 保存插件配置 Activity 与共享 Android 资源，打包规则由 `buildSrc` 的 `UiPluginPackaging` 维护。插件入口索引和 `.properties` 声明必须与实际注册的 UI ID 一致。
+顶层 `Plugin-Android` 基础模块提供共用配置 Activity 与 Android 资源，打包规则由 `buildSrc` 的 `UiPluginPackaging` 维护。`UI-Plugin/` 仅放五个独立插件；共用实现归入 Core、RmlUi 或对应平台基础模块，基础模块不依赖具体主题。插件入口索引和 `.properties` 声明必须与实际注册的 UI ID 一致。
