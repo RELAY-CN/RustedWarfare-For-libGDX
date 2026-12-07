@@ -43,7 +43,12 @@ val lifecycleTest by tasks.registering(JavaExec::class) {
         configurations.runtimeClasspath.get() + configurations.compileClasspath.get()
     mainClass = "DesktopLifecycleTest"
 }
-tasks.check { dependsOn(lifecycleTest) }
+val gameContentTest by tasks.registering(JavaExec::class) {
+    dependsOn(compileLifecycleTest)
+    classpath = files(lifecycleTestClasses) + mainSource.output + configurations.compileClasspath.get()
+    mainClass = "DesktopGameContentFilesTest"
+}
+tasks.check { dependsOn(lifecycleTest, gameContentTest) }
 
 tasks.register<JavaExec>("bundleGame") {
     dependsOn(tasks.jar)

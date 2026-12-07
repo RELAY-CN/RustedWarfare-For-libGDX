@@ -23,7 +23,7 @@ private const val SPECTATOR = -3
 private const val AUTO_TEAM = -1
 private val noMapNames = setOf("<No Map>", "<NULL>", "<CHAT ONLY>")
 
-class DesktopGameClient(private val engine: l, private val view: DesktopGameView, private val host: UiHost) : GameClient, GameSettings, AutoCloseable {
+class DesktopGameClient(private val engine: l, private val view: DesktopGameView, private val host: UiHost) : GameClient, GameSettings, GameContent, AutoCloseable {
     private val listeners = CopyOnWriteArrayList<GameListener>()
     @Volatile private var state = GameSnapshot()
     private val connectionLock = Any()
@@ -34,6 +34,27 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
     private var joinGeneration = 0L
     private var paused = false
     @Volatile private var closed = false
+    private val gameContent by lazy { DesktopGameContent(engine) }
+    override fun content() = gameContent.snapshot
+    override fun request(request: GameContentRequest, completion: (GameContentResult) -> Unit) {
+        host.post(Runnable {
+            val result = try {
+                check(!closed) { "客户端已关闭" }
+                check(joinCompletion == null) { "请先取消正在建立的连接" }
+                gameContent.execute(request)
+                if (request is GameContentRequest.StartScenario || request is GameContentRequest.LoadSave || request is GameContentRequest.PlayReplay) {
+                    paused = false; engine.bH = false; engine.aq = false; engine.a(null, view, false)
+                }
+                refresh()
+                listeners.forEach { it.onSnapshot(state) }
+                GameContentResult.Success
+            } catch (failure: Exception) {
+                Gdx.app.error("GameContent", "内容操作失败", failure)
+                GameContentResult.Rejected(failure.message ?: failure.toString())
+            }
+            completion(result)
+        })
+    }
     private val settingsIds = listOf("masterVolume", "musicVolume", "gameVolume", "enableSounds", "renderVsync", "showFps", "mouseSupport", "keyboardSupport", "scrollSpeed", "aiDifficulty")
     private val maps = File("assets/$SKIRMISH_MAP_ROOT").let { root ->
         if (root.isDirectory) root.walkTopDown().filter { it.isFile && it.extension == "tmx" }
@@ -85,6 +106,7 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
             }
             override fun d() = dispatch { refresh() }
         }
+        gameContent.refresh()
         refresh()
     }
     private fun dispatch(action: () -> Unit) = host.post(Runnable { if (!closed) action() })

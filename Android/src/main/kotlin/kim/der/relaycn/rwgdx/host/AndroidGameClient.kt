@@ -22,7 +22,7 @@ class AndroidGameClient(
     private val activity: Activity,
     private val view: AndroidGameView,
     private val host: UiHost
-) : GameClient, GameSettings, AutoCloseable {
+) : GameClient, GameContent, GameSettings, AutoCloseable {
     private val listeners = CopyOnWriteArrayList<GameListener>()
     @Volatile private var state = GameSnapshot()
     @Volatile private var generation = 0L
@@ -48,9 +48,33 @@ class AndroidGameClient(
         scan("maps")
     }
     private val roomMaps = singlePlayerMaps.filter { it.id.startsWith(SKIRMISH_PATH) }
+    private val gameContent = AndroidGameContent(engine, singlePlayerMaps,
+        { map, difficulty -> execute(GameCommand.StartSinglePlayer(map, difficulty)) },
+        { check(!engine.bU.C && joinCompletion == null && !running) { "请先退出当前游戏或房间" } },
+        { check(running && !engine.bU.C && !engine.bY.g()) { "只能保存正在进行的单人游戏" } },
+        { engine.a(activity, view, false); running = true; paused = false })
 
     init { refresh() }
     override fun snapshot() = state
+    override fun content() = gameContent.snapshot
+    override fun request(request: GameContentRequest, completion: (GameContentResult) -> Unit) {
+        host.post(Runnable {
+            val result = try {
+                check(!closed) { "客户端已关闭" }
+                gameContent.execute(request)
+                GameContentResult.Success
+            } catch (failure: Exception) {
+                Gdx.app.error("AndroidGameContent", "内容操作失败", failure)
+                GameContentResult.Rejected(failure.message ?: failure.toString())
+            }
+            try {
+                gameContent.refresh()
+                refresh()
+                listeners.forEach { it.onSnapshot(state) }
+            }
+            finally { completion(result) }
+        })
+    }
     override fun subscribe(listener: GameListener): Subscription {
         listeners.add(listener)
         return Subscription { listeners.remove(listener) }

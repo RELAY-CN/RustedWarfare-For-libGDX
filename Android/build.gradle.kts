@@ -111,7 +111,12 @@ val audioFilesTest by tasks.registering(JavaExec::class) {
     classpath = files(backendPatchTestClasses, mainSource.output) + backendPatchTools + configurations.compileClasspath.get()
     mainClass = "AndroidAudioFilesTest"
 }
-tasks.check { dependsOn(backendPatchTest, clientLifecycleTest, audioFilesTest) }
+val gameContentTest by tasks.registering(JavaExec::class) {
+    dependsOn(compileBackendPatchTest)
+    classpath = files(backendPatchTestClasses, mainSource.output) + configurations.compileClasspath.get()
+    mainClass = "AndroidGameContentTest"
+}
+tasks.check { dependsOn(backendPatchTest, clientLifecycleTest, audioFilesTest, gameContentTest) }
 
 // 各依赖保留独立 JAR，R8 分别读取其规则并检查重复类，避免展平时丢失元数据。
 dependencies {
