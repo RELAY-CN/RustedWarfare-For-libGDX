@@ -15,7 +15,12 @@ import com.badlogic.gdx.math.Rectangle
 import com.badlogic.gdx.math.Vector3
 import java.util.ArrayDeque
 
-/** 左上原点、向下为正。不同离屏 Canvas 自动交接 framebuffer 和批次。 */
+/** 左上原点、向下为正。不同离屏 Canvas 自动交接 framebuffer 和批次。
+ *
+ * 同一渲染线程共享当前激活画布，所有绘制和释放操作必须在有效 GL 上下文中串行调用。
+ *
+ * @property target 借用的离屏图像；null 绘制到窗口，关闭画布不会关闭该图像
+ */
 class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
     private val batchResource = lazy { SpriteBatch() }
     private val shapesResource = lazy { ShapeRenderer() }
@@ -44,7 +49,13 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
     }
     fun measureText(text: String, paint: GdxPaint = GdxPaint()): Float = GlyphLayout(font(paint), text).width
     fun textHeight(paint: GdxPaint = GdxPaint()): Float = font(paint).lineHeight
+    /**
+     * 结束上一画布批次，重置本画布的变换、状态栈和裁剪，再激活目标。
+     */
     fun beginFrame() { suspendActive(); transform.idt(); states.clear(); clip = null; activate() }
+    /**
+     * 本画布为当前激活目标时结束批次并退出 framebuffer；不释放画布资源。
+     */
     fun endFrame() { if (active === this) suspendActive() }
     private fun activate() {
         check(!closed) { "Canvas is closed" }
@@ -67,7 +78,15 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
         Gdx.gl.glClearColor(0f, 0f, 0f, 0f); Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
         Gdx.gl.glColorMask(true, true, true, true); target?.rendered = true
     }
+    /**
+     * 复制当前变换和裁剪区域入栈，供 restore 成对恢复。
+     */
     fun save() { states.push(Matrix4(transform) to clip?.let { Rectangle(it) }) }
+    /**
+     * 恢复最近一次保存的变换和裁剪，并更新当前批次状态。
+     *
+     * @throws IllegalStateException 状态栈为空
+     */
     fun restore() { check(states.isNotEmpty()) { "Canvas state stack is empty" }; val s = states.pop(); transform.set(s.first); clip = s.second; changed(); if (active === this) applyClip() }
     private fun changed() { if (drawing) batch.transformMatrix = transform }
     fun translate(x: Float, y: Float) { transform.translate(x, y, 0f); changed() }
@@ -88,6 +107,12 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
             Gdx.gl.glScissor((r.x*sx).toInt(), ((height-r.y-r.height)*sy).toInt(), (r.width*sx).toInt().coerceAtLeast(0), (r.height*sy).toInt().coerceAtLeast(0))
         }
     }
+    /**
+     * 切换图片批次使用的程序；设置 uniform 前先提交旧批次。
+     *
+     * @param shader 借用的程序，null 恢复 SpriteBatch 默认程序
+     * @param uniforms 非空程序绑定后执行的赋值动作；动作正常返回后恢复活动纹理单元为 0
+     */
     fun useShader(shader: ShaderProgram?, uniforms: ((ShaderProgram) -> Unit)? = null) {
         activate()
         // SpriteBatch 在程序切换时自行提交；普通图片复用默认程序，保留批量绘制。
@@ -101,6 +126,24 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
         batch.setBlendFunctionSeparate(GL20.GL_SRC_ALPHA, if (paint.additive) GL20.GL_ONE else GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_SRC_ALPHA, if (target != null || paint.additive) GL20.GL_ONE else GL20.GL_ONE_MINUS_SRC_ALPHA)
         target?.rendered = true
     }
+    /**
+     * 绘制图像区域，自动处理 framebuffer 纹理的纵向方向。
+     *
+     * 修改同一纹理的过滤方式前提交已有批次，保证之前排队的绘制保持原过滤方式。
+     *
+     * @param image 借用的源图像，不能等于当前离屏 target
+     * @param x 目标左上角横坐标
+     * @param y 目标左上角纵坐标
+     * @param paint 色彩、混合与过滤设置
+     * @param width 目标宽度
+     * @param height 目标高度
+     * @param srcX 源区域横坐标，像素
+     * @param srcY 源区域纵坐标，像素
+     * @param srcWidth 源区域宽度，像素
+     * @param srcHeight 源区域高度，像素
+     * @param rotation 绕目标矩形中心旋转的角度，度
+     * @throws IllegalArgumentException 试图采样当前渲染目标
+     */
     fun drawImage(image: GdxImage, x: Float, y: Float, paint: GdxPaint = GdxPaint(), width: Float = image.width.toFloat(), height: Float = image.height.toFloat(), srcX: Int = 0, srcY: Int = 0, srcWidth: Int = image.width, srcHeight: Int = image.height, rotation: Float = 0f) {
         require(image !== target) { "Cannot sample the active render target" }
         val tex = image.texture()
@@ -141,6 +184,9 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
         require(offset >= 0 && count >= 0 && offset+count <= points.size && count%2==0)
         shape(paint.copy(style=GdxPaint.Style.FILL)) { r -> for(i in offset until offset+count step 2) r.rect(points[i]-paint.strokeWidth/2,points[i+1]-paint.strokeWidth/2,paint.strokeWidth,paint.strokeWidth) }
     }
+    /**
+     * 释放画布拥有的批次、形状和字体缓存；不释放借用的 target，重复关闭无操作。
+     */
     override fun close() {
         if (closed) return
         endFrame()
@@ -158,7 +204,16 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
             Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST)
         }
         private fun color(argb: Int) = Color(((argb ushr 16) and 255)/255f,((argb ushr 8) and 255)/255f,(argb and 255)/255f,(argb ushr 24)/255f)
-        /** 原版 fragment 使用 GLSL 130，但只依赖 ES 2.0 共有语法。 */
+        /**
+         * 将原版 GLSL 130 的共有语法适配为当前 SpriteBatch 使用的着色器。
+         *
+         * 固定管线顶点程序替换为显式属性版本；编译失败先释放新程序，再传播日志异常。
+         *
+         * @param vertex 原始顶点源码
+         * @param fragment 原始片元源码
+         * @return 已编译的程序，由调用方 dispose
+         * @throws IllegalStateException 着色器编译失败
+         */
         fun compileShader(vertex: String, fragment: String): ShaderProgram {
             val converted = fragment.replace(Regex("(?m)^\\s*#version\\s+130\\s*$"), "")
                 .replace(Regex("(?m)^\\s*precision\\s+(?:lowp|mediump|highp)\\s+float\\s*;\\s*$"), "")

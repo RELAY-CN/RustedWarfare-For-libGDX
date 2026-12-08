@@ -8,12 +8,27 @@ import java.util.concurrent.TimeoutException
 
 /** libGDX 仅在 finish 时 destroy；系统重建也必须在旧 GL 线程完成相同清理。 */
 object AndroidHostLifecycle {
+    /**
+     * 在暂停后的旧 GL 线程完成资源销毁；没有图形后端时无操作。
+     *
+     * @param application 需要释放的旧 Activity 后端
+     * @throws IllegalStateException GL 清理超过四秒或等待被中断
+     * @throws java.util.concurrent.CancellationException 复用的清理任务已被取消
+     */
     fun destroyPaused(application: AndroidApplication) {
         val graphics = application.graphics ?: return
         destroy(graphics)
     }
 
-    /** Surface 撤除后只派发生命周期回调，不能借用 onDrawFrame 触碰旧 EGL 上下文。 */
+    /**
+     * 把暂停回调送到旧 GL 线程，重复请求复用同一暂停任务。
+     *
+     * Surface 撤除后不借用 onDrawFrame，避免触碰旧 EGL 上下文。回调原始异常向上传递。
+     *
+     * @param graphics 正在暂停的后端
+     * @throws IllegalStateException 等待超过四秒或线程被中断；中断标记会恢复
+     * @throws java.util.concurrent.CancellationException 复用的暂停任务已被取消
+     */
     @JvmStatic
     fun pause(graphics: AndroidGraphics) {
         val task = synchronized(graphics.synch) {
@@ -31,7 +46,16 @@ object AndroidHostLifecycle {
         await(task, "pause")
     }
 
-    /** AndroidGraphics.destroy 的构建期重定向同时覆盖 onPause 中的 finish。 */
+    /**
+     * 在旧 GL 线程释放后端，重复请求复用同一清理任务。
+     *
+     * 构建期重定向同时覆盖 onPause 中的 finish。等待超时会尝试取消任务，
+     * 已开始的 GL 清理仍可继续运行；回调异常按原原因传播。
+     *
+     * @param graphics 要销毁的图形后端
+     * @throws IllegalStateException 等待超过四秒或线程被中断
+     * @throws java.util.concurrent.CancellationException 复用的清理任务已被取消
+     */
     @JvmStatic
     fun destroy(graphics: AndroidGraphics) {
         val cleanup = synchronized(graphics.synch) {
