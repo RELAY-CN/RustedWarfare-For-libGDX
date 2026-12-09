@@ -295,6 +295,11 @@ jobs:
             "-PoriginalApk=$GITHUB_WORKSPACE/dependence/1.15.apk" \
             "-PoriginalAndroidJar=$GITHUB_WORKSPACE/dependence/1.15.jar" \
             "-PandroidNdk=$ANDROID_HOME/ndk/28.2.13676358" --stacktrace
+      - name: Check Android plugin linkage
+        run: |
+          python3 scripts/check-android-plugin-linkage.py Android/build/outputs/rusted-warfare-libgdx.apk \
+            UI-Plugin/RmlUi-libRocket/build/outputs/RmlUi-libRocket.apk UI-Plugin/MaterialDesign/build/outputs/MaterialDesign.apk \
+            UI-Plugin/HumanInterfaceGuidelines/build/outputs/HumanInterfaceGuidelines.apk UI-Plugin/FluentDesign/build/outputs/FluentDesign.apk
       - name: Assemble Android download
         run: |
           python3 - <<'PY'

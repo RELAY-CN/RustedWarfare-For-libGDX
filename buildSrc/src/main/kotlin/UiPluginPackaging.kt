@@ -22,6 +22,9 @@ class UiPluginPackaging : Plugin<Project> {
         val uiId = mapOf("libRocket" to "librocket", "RmlUi-libRocket" to "rmlui",
             "MaterialDesign" to "material", "HumanInterfaceGuidelines" to "hig", "FluentDesign" to "fluent").getValue(name)
         val applicationId = "kim.der.relaycn.rwgdx.plugin.$uiId"
+        // 桌面启动器与插件列表显示的应用名；不能在任务闭包内读取 name，那里指向任务名。
+        val pluginTitle = mapOf("rmlui" to "RW 界面 · RmlUi", "material" to "RW 界面 · Material Design",
+            "hig" to "RW 界面 · Human Interface", "fluent" to "RW 界面 · Fluent Design").getValue(uiId)
         val sdk = providers.gradleProperty("androidSdk").orElse(providers.environmentVariable("ANDROID_HOME"))
         val androidJar = sdk.map { File(it, "platforms/android-35/android.jar") }
         val toolsDir = sdk.map { File(it, "build-tools/${providers.gradleProperty("androidBuildTools").getOrElse("35.0.0")}") }
@@ -31,13 +34,13 @@ class UiPluginPackaging : Plugin<Project> {
         val manifest = layout.buildDirectory.file("plugin/AndroidManifest.xml")
         val generateManifest = tasks.register("generatePluginManifest") {
             inputs.property("uiId", uiId)
-            inputs.property("title", name)
+            inputs.property("title", pluginTitle)
             outputs.file(manifest)
             doLast {
                 manifest.get().asFile.apply { parentFile.mkdirs() }.writeText("""
                     <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$applicationId" android:versionCode="1" android:versionName="1.0">
                       <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="35" />
-                      <application android:label="$name" android:theme="@style/PluginTheme" android:allowBackup="false" android:extractNativeLibs="true">
+                      <application android:label="$pluginTitle" android:theme="@style/PluginTheme" android:allowBackup="false" android:extractNativeLibs="true">
                         <meta-data android:name="rw.ui" android:value="$uiId" />
                         <activity android:name="kim.der.relaycn.rwgdx.pluginconfig.PluginConfigurationActivity" android:exported="true">
                           <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>

@@ -11,6 +11,11 @@
 -keep class * implements kim.der.relaycn.rwframework.plugin.GamePlugin { *; }
 -keep class kim.der.relaycn.rwgdx.plugin.UiAssets { *; }
 -keep class kim.der.relaycn.rwgdx.ui.** { *; }
+# 插件 DEX 以宿主为父加载器，Kotlin 标准库只有宿主这一份；按宿主自身引用裁剪会让插件缺类。
+-keep class kotlin.** { *; }
+-keep class kim.der.relaycn.rwframework.** { public protected *; }
+-keep class !kim.der.relaycn.rwgdx.host.**,kim.der.relaycn.rwgdx.** { public protected *; }
+-dontwarn kotlin.**
 # 插件使用平台无关的 libGDX API；宿主后端按实际引用保留，避免引入可选 Fragment 宿主。
 -keep class !com.badlogic.gdx.backends.**,com.badlogic.gdx.** { public protected *; }
 -keepclassmembers class com.badlogic.gdx.backends.android.AndroidApplication { *; }
