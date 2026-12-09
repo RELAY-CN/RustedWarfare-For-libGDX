@@ -2,6 +2,7 @@ package kim.der.relaycn.rwgdx.rmlui
 
 import java.io.File
 import java.nio.file.Files
+import kim.der.relaycn.rwframework.plugin.PluginDeclaration
 
 /** JNI 只传值与资源句柄；原生端不持有引擎对象，所有调用限定在同一渲染线程。 */
 object RmlNative {
@@ -11,21 +12,27 @@ object RmlNative {
             path != null -> System.load(path)
             System.getProperty("java.vm.name").contains("Dalvik", ignoreCase = true) -> System.loadLibrary("rw_rmlui")
             else -> {
-                val arch = System.getProperty("os.arch")
-                require(arch == "amd64" || arch == "x86_64") { "Unsupported RmlUi desktop architecture: $arch" }
-                val os = System.getProperty("os.name")
-                val platform = when {
-                    os.startsWith("Windows") -> "win-x64"
-                    os.startsWith("Linux") -> "linux-x64"
-                    else -> error("Unsupported RmlUi desktop OS: $os")
+                val platform = when (val current = PluginDeclaration.currentPlatform()) {
+                    "windows-x86" -> "win-x86"
+                    "windows-x86_64" -> "win-x64"
+                    "linux-x86_64" -> "linux-x64"
+                    "linux-arm" -> "linux-arm"
+                    "linux-arm64" -> "linux-arm64"
+                    "macos-x86_64" -> "macos-x64"
+                    "macos-arm64" -> "macos-arm64"
+                    else -> error("Unsupported RmlUi desktop platform: $current")
                 }
-                val name = if (platform == "win-x64") "rw_rmlui.dll" else "librw_rmlui.so"
+                val name = when {
+                    platform.startsWith("win-") -> "rw_rmlui.dll"
+                    platform.startsWith("macos-") -> "librw_rmlui.dylib"
+                    else -> "librw_rmlui.so"
+                }
                 val resource = "/META-INF/natives/$platform/$name"
                 // 只加载插件随包携带的 native，临时目录隔离不同插件版本。
-                val input = requireNotNull(RmlNative::class.java.getResourceAsStream(resource)) {
+                val location = requireNotNull(RmlNative::class.java.getResource(resource)) {
                     "Missing bundled RmlUi native: $resource; install the $platform desktop plugin JAR"
                 }
-                input.use {
+                location.openConnection().apply { useCaches = false }.getInputStream().use {
                     val directory = Files.createTempDirectory("rw-rmlui-").toFile().apply { deleteOnExit() }
                     val library = File(directory, name).apply { deleteOnExit() }
                     library.outputStream().use { output -> it.copyTo(output) }

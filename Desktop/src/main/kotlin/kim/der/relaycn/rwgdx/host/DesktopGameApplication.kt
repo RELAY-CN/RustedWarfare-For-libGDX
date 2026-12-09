@@ -103,6 +103,7 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
                 return Gdx.files.internal("res/drawable/$name.png").readBytes()
             }
         }, pluginLoader.loader, uiId, System.getProperty("rw.protocol"))
+        if (uiId == "librocket") DesktopNativeLibraries.initializeLibRocket(pluginLoader.loader)
         ui = GameUiController(plugins.client, this)
         ui.replace(plugins.createUi(uiId))
         Gdx.input.inputProcessor = object : InputAdapter() {

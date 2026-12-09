@@ -19,7 +19,7 @@ gradle :UI-Plugin:RmlUi-libRocket:bundleDesktop -PframeworkLocal
 gradle :UI-Plugin:RmlUi-libRocket:verifyOriginalScripts :UI-Plugin:RmlUi-libRocket:verifyDesktopNative -PframeworkLocal
 ```
 
-桌面发行包位于 `UI-Plugin/RmlUi-libRocket/build/desktop/`，按构建平台命名为 `RmlUi-libRocket_win-x64.jar` 或 `RmlUi-libRocket_linux-x64.jar`。它内嵌对应 JNI 库。普通 `build/libs/RmlUi-libRocket.jar` 只包含插件与 RmlUi JVM 类，需另外配置原生库加载。
+桌面发行包位于 `UI-Plugin/RmlUi-libRocket/build/desktop/`，按构建平台命名，例如 `RmlUi-libRocket_win-x64.jar`。支持 Windows x86/x64、Linux x64/ARM32/ARM64、macOS x64/ARM64，JNI 静态链接 FreeType。Actions 的整包和独立目录 ZIP 合并全部七种 JNI。普通 `build/libs/RmlUi-libRocket.jar` 只包含插件与 RmlUi JVM 类，需另外配置原生库加载。
 
 将对应平台发行包导入桌面宿主，或放入游戏 JAR 同级 `plugins/`，使用 `-Drw.ui=rmlui` 选择。脚本检查与 JNI 检查覆盖各自边界，页面显示和完整交互仍需真实游戏验收。
 

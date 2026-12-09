@@ -24,11 +24,18 @@ val desktopPluginJar by tasks.registering(Jar::class) {
 }
 tasks.named("bundleDesktop") { dependsOn(desktopPluginJar) }
 
-tasks.register<Exec>("verifyDesktopNative") {
+val nativeSmokeFiles by tasks.registering(Sync::class) {
     dependsOn(desktopPluginJar)
+    into(layout.buildDirectory.dir("native-smoke"))
+    from(desktopPluginJar.flatMap { it.archiveFile }, configurations.runtimeClasspath, configurations.compileClasspath)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+tasks.register<Exec>("verifyDesktopNative") {
+    dependsOn(nativeSmokeFiles)
     doFirst {
-        commandLine(File(System.getProperty("java.home"), "bin/java"), "--class-path",
-            files(desktopPluginJar.flatMap { it.archiveFile }, configurations.runtimeClasspath).asPath,
+        val javaHome = providers.gradleProperty("nativeSmokeJavaHome").getOrElse(System.getProperty("java.home"))
+        commandLine(File(javaHome, "bin/java"), "--class-path",
+            layout.buildDirectory.dir("native-smoke").get().asFile.absolutePath + "/*",
             rootProject.file("scripts/RmlNativeSmoke.java"))
     }
 }

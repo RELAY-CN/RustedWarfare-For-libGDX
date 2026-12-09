@@ -6,7 +6,7 @@
 
 `uiId=librocket` 使用原版 `com.LibRocket` JNI、原文档、原字体和原生更新/渲染生命周期，通过 libGDX 提交三角形、纹理和输入。构建指定 `-PoriginalDir=<原版目录>`，引擎和 Core 仅作 compileOnly。
 
-桌面运行须由宿主提供与架构匹配的 `rocketConnector`、libRocket 和 FreeType 原生库，并在 JVM 启动时配置 `java.library.path`。Android 尚无原版 JNI 库，不支持运行，也不应发布 APK。
+桌面发行 JAR 包含 Windows x86/x64 和 Linux x64 的 `rocketConnector`、libRocket 及 FreeType，宿主按当前 JVM 架构解包并加载。Windows x64 FreeType 静态链接 C 运行库。Android 尚无原版 JNI 库，本模块仅发行桌面插件。
 
 主菜单、单人地图列表和设置页使用 Framework `OriginalGameScripts`，通过强类型 `GameCommand` 提交地图启动与设置。业务脚本不执行原版 `ScriptEngine.update`；未知调用明确抛错。RML/RCSS 释放时保留原始字节，动态属性、标题阴影副本和中文字体类在 DOM 载入后处理。纹理支持原版 `nocolor:`、`alpha(...)`、`lazy:` 和 `thumbnail:` 文件前缀；图片当前同步加载。
 
@@ -14,7 +14,7 @@
 
 ## 构建与安装
 
-按构建指南准备原版 `game-lib.jar` 编译输入，再从仓库根目录运行。运行时使用游戏安装目录中的原版文档、翻译与字体。
+按构建指南准备原版 `game-lib.jar`、CMake 和 C 工具链，再从仓库根目录运行。Windows 需 x64 MSVC 开发环境和 Ninja。运行时使用游戏安装目录中的原版文档、翻译与字体。
 
 ```shell
 gradle :UI-Plugin:libRocket:build :UI-Plugin:libRocket:bundleDesktop -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare"

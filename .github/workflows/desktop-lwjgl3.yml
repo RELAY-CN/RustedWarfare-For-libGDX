@@ -62,31 +62,23 @@ jobs:
           if (Test-Path -LiteralPath 'Desktop-LwJGL3/build/dist/game-lib-system-java.jar' -PathType Leaf) {
             Rename-Item -LiteralPath 'Desktop-LwJGL3/build/dist/game-lib-system-java.jar' -NewName 'game-lib_win-x64.jar'
           }
-      - name: Upload Windows x64 with Java 17
-        if: ${{ !cancelled() && (success() || hashFiles('Desktop-LwJGL3/build/dist/game-lib-runtime_win-x64.jar') != '') }}
+      - name: Assemble one download
+        shell: pwsh
+        env:
+          BUILD_ALL: ${{ inputs.build_all }}
+        run: |
+          $expected = @('game-lib-runtime_win-x64.jar', 'game-lib_win-x64.jar')
+          if ($env:BUILD_ALL -eq 'true') { $expected += 'game-lib-windows-x86.jar', 'game-lib-linux-x64.jar' }
+          $paths = $expected | ForEach-Object {
+            $path = "Desktop-LwJGL3/build/dist/$_"
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $path" }
+            $path
+          }
+          Compress-Archive -LiteralPath $paths -DestinationPath 'desktop-lwjgl3.zip'
+          "desktop-lwjgl3.zip contains: $($expected -join ', ')." >> $env:GITHUB_STEP_SUMMARY
+      - name: Upload desktop bundle
         uses: actions/upload-artifact@v7.0.2
         with:
-          path: Desktop-LwJGL3/build/dist/game-lib-runtime_win-x64.jar
-          archive: false
-          if-no-files-found: error
-      - name: Upload Windows x64 for system Java
-        if: ${{ !cancelled() && (success() || hashFiles('Desktop-LwJGL3/build/dist/game-lib_win-x64.jar') != '') }}
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          path: Desktop-LwJGL3/build/dist/game-lib_win-x64.jar
-          archive: false
-          if-no-files-found: error
-      - name: Upload Windows x86
-        if: ${{ !cancelled() && inputs.build_all && (success() || hashFiles('Desktop-LwJGL3/build/dist/game-lib-windows-x86.jar') != '') }}
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          path: Desktop-LwJGL3/build/dist/game-lib-windows-x86.jar
-          archive: false
-          if-no-files-found: error
-      - name: Upload Linux x64
-        if: ${{ !cancelled() && inputs.build_all && (success() || hashFiles('Desktop-LwJGL3/build/dist/game-lib-linux-x64.jar') != '') }}
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          path: Desktop-LwJGL3/build/dist/game-lib-linux-x64.jar
+          path: desktop-lwjgl3.zip
           archive: false
           if-no-files-found: error

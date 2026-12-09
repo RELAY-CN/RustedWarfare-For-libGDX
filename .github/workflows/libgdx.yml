@@ -3,11 +3,6 @@ name: libGDX
 on:
   push:
   workflow_dispatch:
-    inputs:
-      build_android:
-        description: Build the Android APK using RW_ANDROID_INPUTS_URL
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -17,125 +12,71 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-          - os: ubuntu-24.04
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
+        if: runner.os == 'Windows'
+        id: java32
+        with:
+          distribution: temurin
+          java-version: '17'
+          architecture: x86
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
-      - name: Build and check desktop
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Check desktop and standalone plugins
         shell: bash
         run: |
+          python scripts/test-game-all.py
           gradle :Desktop:check :Desktop:bundleGame \
+            :UI-Plugin:libRocket:check :UI-Plugin:libRocket:bundleDesktop \
+            :UI-Plugin:MaterialDesign:check :UI-Plugin:MaterialDesign:bundleDesktop \
+            :UI-Plugin:HumanInterfaceGuidelines:bundleDesktop :UI-Plugin:FluentDesign:bundleDesktop \
             "-PoriginalDir=$GITHUB_WORKSPACE/Desktop-LwJGL3/libs/1.15" --stacktrace
-      - name: Upload desktop game
+      - name: Check packaged libRocket JNI
+        shell: bash
+        env:
+          JAVA32: ${{ steps.java32.outputs.path }}
+        run: |
+          separator=:
+          if [ "$RUNNER_OS" = Windows ]; then separator=';'; fi
+          java -cp "Desktop/build/dist/game-lib.jar${separator}UI-Plugin/libRocket/build/libs/libRocket.jar" scripts/LibRocketNativeSmoke.java
+          if [ "$RUNNER_OS" = Windows ]; then
+            "$JAVA32/bin/java" -cp 'Desktop/build/dist/game-lib.jar;UI-Plugin/libRocket/build/libs/libRocket.jar' scripts/LibRocketNativeSmoke.java
+            mkdir -p staging/windows/META-INF/natives/librocket/windows-x86_64
+            cp UI-Plugin/libRocket/build/native-dependencies/_deps/freetype-build/Release/freetype.dll staging/windows/META-INF/natives/librocket/windows-x86_64/
+          fi
+      - uses: actions/upload-artifact@v7.0.2
+        if: runner.os == 'Windows'
+        with:
+          name: _stage-librocket-windows
+          path: staging/windows/
+          retention-days: 1
+          if-no-files-found: error
+      - name: Stage desktop inputs
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          path: Desktop/build/dist/game-lib.jar
-          archive: false
-          if-no-files-found: error
-  android:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_android
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.2.1'
-      - name: Prepare original Android inputs
-        env:
-          INPUTS_URL: ${{ secrets.RW_ANDROID_INPUTS_URL }}
         run: |
-          test -n "$INPUTS_URL" || { echo '::error::Set RW_ANDROID_INPUTS_URL to the Android input ZIP URL'; exit 1; }
-          curl --fail --location --silent --show-error --retry 2 "$INPUTS_URL" -o "$RUNNER_TEMP/android-inputs.zip"
-          unzip -q "$RUNNER_TEMP/android-inputs.zip" -d "$RUNNER_TEMP/android-inputs"
-          test -f "$RUNNER_TEMP/android-inputs/original.apk"
-          test -f "$RUNNER_TEMP/android-inputs/original.jar"
-      - uses: android-actions/setup-android@v3
+          mkdir -p staging/desktop/plugins
+          cp Desktop/build/dist/game-lib.jar staging/desktop/
+          for plugin in libRocket MaterialDesign HumanInterfaceGuidelines FluentDesign; do
+            cp "UI-Plugin/$plugin/build/libs/$plugin.jar" staging/desktop/plugins/
+          done
+      - uses: actions/upload-artifact@v7.0.2
+        if: runner.os == 'Linux'
         with:
-          packages: platform-tools
-      - name: Install Android native tools
-        run: |
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
-          sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Build and sign Android
-        env:
-          SIGNING_JSON: ${{ secrets.RELAYCN_GITHUBACTION }}
-        run: |
-          python3 scripts/prepare-signing.py -- gradle --no-daemon :Android:check :Android:bundleRelease \
-            "-PoriginalApk=$RUNNER_TEMP/android-inputs/original.apk" \
-            "-PoriginalAndroidJar=$RUNNER_TEMP/android-inputs/original.jar" \
-            "-PandroidNdk=$ANDROID_HOME/ndk/28.2.13676358" --stacktrace
-      - name: Upload Android APK
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          path: Android/build/outputs/rusted-warfare-libgdx.apk
-          archive: false
-          if-no-files-found: error
-
-  plugins:
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        plugin: [libRocket, RmlUi-libRocket, MaterialDesign, HumanInterfaceGuidelines, FluentDesign]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.2.1'
-      - uses: android-actions/setup-android@v3
-        if: matrix.plugin != 'libRocket'
-        with:
-          packages: platform-tools
-      - name: Install Android tools
-        if: matrix.plugin != 'libRocket'
-        run: |
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
-          sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Build standalone desktop plugin
-        if: matrix.plugin != 'RmlUi-libRocket'
-        run: |
-          gradle ':UI-Plugin:${{ matrix.plugin }}:bundleDesktop' \
-            "-PoriginalDir=$GITHUB_WORKSPACE/Desktop-LwJGL3/libs/1.15" --stacktrace
-      - name: Build standalone Android plugin
-        if: matrix.plugin != 'libRocket'
-        env:
-          SIGNING_JSON: ${{ secrets.RELAYCN_GITHUBACTION }}
-        run: |
-          python3 scripts/prepare-signing.py -- gradle --no-daemon ':UI-Plugin:${{ matrix.plugin }}:bundleRelease' \
-            "-PoriginalDir=$GITHUB_WORKSPACE/Desktop-LwJGL3/libs/1.15" \
-            "-PandroidNdk=$ANDROID_HOME/ndk/28.2.13676358" --stacktrace
-      - name: Upload desktop plugin JAR
-        if: matrix.plugin != 'RmlUi-libRocket'
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          path: UI-Plugin/${{ matrix.plugin }}/build/libs/${{ matrix.plugin }}.jar
-          archive: false
-          if-no-files-found: error
-
-      - name: Upload Android plugin APK
-        if: matrix.plugin != 'libRocket'
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          path: UI-Plugin/${{ matrix.plugin }}/build/outputs/${{ matrix.plugin }}.apk
-          archive: false
+          name: _stage-desktop
+          path: staging/desktop/
+          retention-days: 1
           if-no-files-found: error
 
   rmlui-desktop:
@@ -145,9 +86,170 @@ jobs:
         include:
           - os: windows-latest
             target: win-x64
+            arch: x64
+          - os: windows-latest
+            target: win-x86
+            arch: x86
           - os: ubuntu-24.04
             target: linux-x64
+            arch: x64
+          - os: ubuntu-24.04
+            target: linux-arm
+            arch: arm
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+            arch: arm64
+          - os: macos-15-intel
+            target: macos-x64
+            arch: x64
+          - os: macos-15
+            target: macos-arm64
+            arch: arm64
     runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'win-x86'
+        id: java32
+        with:
+          distribution: temurin
+          java-version: '17'
+          architecture: x86
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+      - name: Install ARM compiler
+        if: matrix.target == 'linux-arm'
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: ${{ matrix.arch }}
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.target == 'linux-arm'
+        with:
+          platforms: arm
+      - name: Build and check bundled JNI
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+          JAVA32: ${{ steps.java32.outputs.path }}
+        run: |
+          args=("-PoriginalDir=$GITHUB_WORKSPACE/Desktop-LwJGL3/libs/1.15" "-PrmluiArchitecture=$ARCH")
+          task=:UI-Plugin:RmlUi-libRocket:verifyDesktopNative
+          if [ "$TARGET" = win-x86 ]; then
+            args+=("-PnativeSmokeJavaHome=$JAVA32")
+          elif [ "$TARGET" = linux-arm ]; then
+            args+=('-PnativeCmakeArgs=-DCMAKE_SYSTEM_NAME=Linux;-DCMAKE_SYSTEM_PROCESSOR=arm;-DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc;-DCMAKE_CXX_COMPILER=arm-linux-gnueabihf-g++')
+            task=:UI-Plugin:RmlUi-libRocket:nativeSmokeFiles
+          fi
+          gradle :UI-Plugin:RmlUi-libRocket:bundleDesktop "$task" "${args[@]}" --stacktrace
+          if [ "$TARGET" = linux-arm ]; then
+            mkdir -p build
+            cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf build/smoke-font.ttf
+            docker run --rm --platform linux/arm/v7 -v "$PWD:/work" -w /work \
+              arm32v7/eclipse-temurin:17 java -Drw.smoke.font=/work/build/smoke-font.ttf -cp 'UI-Plugin/RmlUi-libRocket/build/native-smoke/*' scripts/RmlNativeSmoke.java
+          fi
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: _stage-rmlui-${{ matrix.target }}
+          path: UI-Plugin/RmlUi-libRocket/build/desktop/RmlUi-libRocket_${{ matrix.target }}.jar
+          retention-days: 1
+          if-no-files-found: error
+
+  release-desktop:
+    needs: [desktop, rmlui-desktop]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v8
+        with:
+          name: _stage-desktop
+          path: release/desktop
+      - uses: actions/download-artifact@v8
+        with:
+          name: _stage-librocket-windows
+          path: release/windows
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: _stage-rmlui-*
+          path: release/rmlui
+          merge-multiple: true
+      - name: Assemble desktop downloads
+        run: |
+          jar uf release/desktop/plugins/libRocket.jar -C release/windows META-INF/natives/librocket/windows-x86_64/freetype.dll
+          args=()
+          for jar in release/desktop/plugins/*.jar; do args+=(--plugin "$jar"); done
+          for jar in release/rmlui/*.jar; do args+=(--rmlui "$jar"); done
+          python3 scripts/create-game-all.py --game release/desktop/game-lib.jar "${args[@]}" \
+            --output release/game-all.jar --modular release/desktop-modular.zip
+          python3 - <<'PY'
+          from io import BytesIO
+          from pathlib import Path
+          from zipfile import ZipFile
+          native = 'META-INF/natives/librocket/windows-x86_64/freetype.dll'
+          expected = Path('release/windows', native).read_bytes()
+          with ZipFile('release/desktop/plugins/libRocket.jar') as source:
+              linux = source.read('META-INF/natives/librocket/linux-x86_64/libfreetype.so.6')
+          for file, prefix in [('game-all.jar', 'META-INF/rw-bundled-plugins/'), ('desktop-modular.zip', 'plugins/')]:
+              with ZipFile('release/' + file) as archive:
+                  with ZipFile(BytesIO(archive.read(prefix + 'rustedwarfare.librocket.jar'))) as plugin:
+                      assert plugin.read(native) == expected, file + ': Windows FreeType mismatch'
+                      assert plugin.read('META-INF/natives/librocket/linux-x86_64/libfreetype.so.6') == linux, file + ': Linux FreeType mismatch'
+          PY
+          java -cp release/game-all.jar scripts/RmlNativeSmoke.java --nested
+          java -cp release/game-all.jar scripts/LibRocketNativeSmoke.java --nested
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          path: release/game-all.jar
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          path: release/desktop-modular.zip
+          archive: false
+          if-no-files-found: error
+      - name: Describe desktop downloads
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          | Download | Contents |
+          | --- | --- |
+          | game-all.jar | Game + five UI plugins; JNI selected for this computer automatically |
+          | desktop-modular.zip | game-lib.jar + plugins/ with five independently replaceable UI JARs |
+
+          Java 17+ and the original 1.15 game assets are required. libRocket is selectable only on its supported platforms.
+          On macOS, start with `java -XstartOnFirstThread -jar game-all.jar`.
+          EOF
+
+  cleanup-staging:
+    if: ${{ always() && needs.release-desktop.result == 'success' }}
+    needs: [desktop, rmlui-desktop, release-desktop]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            // 仅清理本次运行的矩阵传递包，最终下载和其他运行不受影响。
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              ...context.repo, run_id: context.runId, per_page: 100
+            });
+            for (const artifact of artifacts.filter(item => item.name.startsWith('_stage-'))) {
+              await github.rest.actions.deleteArtifact({...context.repo, artifact_id: artifact.id});
+            }
+
+  android:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -157,14 +259,55 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
-      - name: Install Linux native dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libfreetype6-dev
-      - name: Build desktop RmlUi plugin with native library
-        shell: bash
-        run: gradle :UI-Plugin:RmlUi-libRocket:bundleDesktop :UI-Plugin:RmlUi-libRocket:verifyDesktopNative "-PoriginalDir=$GITHUB_WORKSPACE/Desktop-LwJGL3/libs/1.15" --stacktrace
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android native tools
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Prepare original Android inputs
+        env:
+          INPUTS_URL: ${{ secrets.RW_ANDROID_INPUTS_URL }}
+        run: |
+          test -n "$INPUTS_URL" || { echo '::error::Set RW_ANDROID_INPUTS_URL to the Android input ZIP URL'; exit 1; }
+          curl --fail --location --silent --show-error --retry 2 "$INPUTS_URL" -o "$RUNNER_TEMP/android-inputs.zip"
+          unzip -q "$RUNNER_TEMP/android-inputs.zip" -d "$RUNNER_TEMP/android-inputs"
+          test -f "$RUNNER_TEMP/android-inputs/original.apk"
+          test -f "$RUNNER_TEMP/android-inputs/original.jar"
+      - name: Build and sign Android plugins
+        env:
+          SIGNING_JSON: ${{ secrets.RELAYCN_GITHUBACTION }}
+        run: |
+          python3 scripts/prepare-signing.py -- gradle --no-daemon \
+            :UI-Plugin:RmlUi-libRocket:bundleRelease :UI-Plugin:MaterialDesign:bundleRelease \
+            :UI-Plugin:HumanInterfaceGuidelines:bundleRelease :UI-Plugin:FluentDesign:bundleRelease \
+            "-PoriginalDir=$GITHUB_WORKSPACE/Desktop-LwJGL3/libs/1.15" \
+            "-PandroidNdk=$ANDROID_HOME/ndk/28.2.13676358" --stacktrace
+      - name: Build and sign Android game
+        env:
+          SIGNING_JSON: ${{ secrets.RELAYCN_GITHUBACTION }}
+        run: |
+          python3 scripts/prepare-signing.py -- gradle --no-daemon :Android:check :Android:bundleRelease \
+            "-PoriginalApk=$RUNNER_TEMP/android-inputs/original.apk" \
+            "-PoriginalAndroidJar=$RUNNER_TEMP/android-inputs/original.jar" \
+            "-PandroidNdk=$ANDROID_HOME/ndk/28.2.13676358" --stacktrace
+      - name: Assemble Android download
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          with ZipFile('android.zip', 'w', ZIP_DEFLATED) as archive:
+              for plugin in ('RmlUi-libRocket', 'MaterialDesign', 'HumanInterfaceGuidelines', 'FluentDesign'):
+                  archive.write(Path('UI-Plugin') / plugin / 'build/outputs' / f'{plugin}.apk', f'plugins/{plugin}.apk')
+              game = Path('Android/build/outputs/rusted-warfare-libgdx.apk')
+              archive.write(game, game.name)
+          PY
       - uses: actions/upload-artifact@v7.0.2
         with:
-          path: UI-Plugin/RmlUi-libRocket/build/desktop/RmlUi-libRocket_${{ matrix.target }}.jar
+          path: android.zip
           archive: false
           if-no-files-found: error
+      - name: Describe Android download
+        run: |
+          echo 'android.zip contains the signed game APK and four independently installable UI plugin APKs.' >> "$GITHUB_STEP_SUMMARY"

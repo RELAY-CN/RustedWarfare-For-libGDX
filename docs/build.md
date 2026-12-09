@@ -25,9 +25,13 @@ gradle :Desktop:bundleGame -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare
 
 `bundleGame` 调用 Framework 的 `HostedGameCli`，输出 `Desktop/build/dist/game-lib.jar`。用产物替换游戏目录副本里的 `game-lib.jar`，再用 Java 17 或更高版本从该目录启动。地图、字体和音频仍从游戏目录读取。
 
+发布工作流还生成 `game-all.jar`，嵌套五个独立主题插件，包含 Windows x86/x64、Linux x64/ARM32/ARM64、macOS x64/ARM64 的 RmlUi JNI。宿主按 JVM 平台选库，外置同 ID 插件可以覆盖内嵌版本。
+
 ```shell
 java -jar game-lib.jar
 ```
+
+macOS 启动时加 `-XstartOnFirstThread`，例如 `java -XstartOnFirstThread -jar game-all.jar`。
 
 源码入口是 `DesktopLauncher`，窗口由 `Lwjgl3Application` 创建。
 
@@ -41,15 +45,15 @@ gradle :RmlUi:buildNative
 
 构建目录为 `RmlUi/build/native/`，动态库位置随 CMake 生成器与平台变化；将实际产物路径传给下面的 `rw.rmlui.library`。
 
-五个插件从 `UI-Plugin/` 分别构建，游戏 JAR 同级 `plugins/` 保存选用的插件 JAR。默认选择 `rmlui`；其他 ID 为 `librocket`、`material`、`hig`、`fluent`。缺少默认插件时，桌面显示安装和选择入口。准备 RmlUi 插件及与 JVM 架构匹配的 JNI 动态库后，可运行以下命令。
+五个插件从 `UI-Plugin/` 分别构建，游戏 JAR 同级 `plugins/` 保存选用的插件 JAR。默认选择 `rmlui`；其他 ID 为 `librocket`、`material`、`hig`、`fluent`。缺少默认插件时，同一个 libGDX 窗口显示安装和选择页，支持拖入 JAR、粘贴路径、刷新及键盘操作。自行构建 JNI 时，可运行以下命令指定动态库。
 
 ```shell
 java -Drw.ui=rmlui -Drw.rmlui.library=/absolute/path/librw_rmlui.so -jar game-lib.jar
 ```
 
-`rw.rmlui.library` 指定动态库的绝对路径。当前插件加载器省略该参数时，桌面从插件 JAR 内的 `META-INF/natives/win-x64/` 或 `linux-x64/` 解包加载，Android 使用 `System.loadLibrary("rw_rmlui")`。桌面 JNI 分发包通过 `:UI-Plugin:RmlUi-libRocket:bundleDesktop` 生成，具体产物和检查命令见[插件 README](../UI-Plugin/RmlUi-libRocket/README.md)。Linux x86 的库需显式配置路径及匹配的 JVM。原生构建任务为 `:RmlUi:buildNative`。[Gradle 声明](../RmlUi/build.gradle.kts) · [CMake 配置](../RmlUi/Native/CMakeLists.txt)
+`rw.rmlui.library` 指定动态库的绝对路径。省略时，桌面从插件 JAR 内的 `META-INF/natives/<平台>/` 解包加载，Android 使用 `System.loadLibrary("rw_rmlui")`。桌面 JNI 分发包通过 `:UI-Plugin:RmlUi-libRocket:bundleDesktop` 生成，具体产物和检查命令见[插件 README](../UI-Plugin/RmlUi-libRocket/README.md)。Linux x86 的库需显式配置路径及匹配的 JVM。原生构建任务为 `:RmlUi:buildNative`。[Gradle 声明](../RmlUi/build.gradle.kts) · [CMake 配置](../RmlUi/Native/CMakeLists.txt)
 
-桌面原生任务使用 PATH 中的 CMake，支持 `-PrmluiSourceDir=<源码目录>` 和以分号分隔的 `-PnativeCmakeArgs=<CMake参数>`。Linux x86 JNI 库需要 32 位 JVM 和对应后端依赖，当前桌面发行包使用 x86-64 后端。
+桌面原生任务使用 PATH 中的 CMake，支持 `-PrmluiSourceDir=<源码目录>` 和以分号分隔的 `-PnativeCmakeArgs=<CMake参数>`。Windows 使用 Ninja Multi-Config，先打开匹配目标架构的 MSVC 开发环境；libRocket 的新 FreeType 构建使用 x64 环境。Linux x86 JNI 库需要自行准备 32 位 JVM 和对应后端依赖。
 
 Android 启动页支持导入插件 APK、选择已安装的插件应用、打开配置页和删除导入项。Activity 也接受 `rw.ui` Intent 参数，例如选择 RmlUi：
 
@@ -92,11 +96,17 @@ gradle :Android:bundleDebug -PframeworkLocal "-PoriginalAndroidJar=/games/androi
 
 ## GitHub Actions
 
-根目录的 [libgdx.yml](../.github/workflows/libgdx.yml) 在每次 push 时分别构建 Windows x64 和 Linux x64。
-它使用固定的远端 Framework，运行桌面检查，并独立构建游戏 JAR 和五个插件 JAR。
-游戏 JAR 需要 Java 17 或更新版本及原版素材。RmlUi 的平台插件 JAR 包含对应 JNI 库；Linux 还需要系统 FreeType。也可用 `rw.rmlui.library` 指定本地构建的库。
+根目录的 [libgdx.yml](../.github/workflows/libgdx.yml) 使用固定的远端 Framework，检查 Windows 与 Linux 宿主，并在七种桌面平台构建 RmlUi JNI。成功汇总后，下载列表保留三个入口：
 
-Android 可在手动运行 **libGDX** 工作流时勾选 `build_android`。先设置仓库 secret `RW_ANDROID_INPUTS_URL`，
+| 文件 | 内容 |
+| --- | --- |
+| `game-all.jar` | 游戏与五种内嵌 UI，自动选择本机 JNI |
+| `desktop-modular.zip` | `game-lib.jar` 与 `plugins/` 下五个可独立替换的 UI JAR |
+| `android.zip` | 已签名游戏 APK 与四个可独立安装的 UI APK |
+
+桌面包需要 Java 17+ 及原版素材。RmlUi 与 libRocket 自带所需 FreeType，libRocket 支持 Windows x86/x64 和 Linux x64。矩阵中间产物只在桌面汇总成功后清理，失败运行保留重跑所需输入。独立的 Desktop-LwJGL3 工作流将其发行 JAR 归入一个 ZIP。
+
+每次 **libGDX** 工作流都构建 Android 游戏与插件。先设置仓库 secret `RW_ANDROID_INPUTS_URL`，
 指向根目录包含 `original.apk` 和 `original.jar` 的 ZIP；两者必须是同一份 1.15 APK 及其转换 JAR。
 缺少输入会明确失败。工作流安装 SDK 35、NDK r28c 和 Ninja，运行 Android 检查；游戏与支持 Android 的插件使用同一正式签名。原版 libRocket 当前只提供桌面插件。
 

@@ -51,7 +51,12 @@ val gameContentTest by tasks.registering(JavaExec::class) {
     classpath = files(lifecycleTestClasses) + mainSource.output + configurations.compileClasspath.get()
     mainClass = "DesktopGameContentFilesTest"
 }
-tasks.check { dependsOn(lifecycleTest, pluginPickerTest, gameContentTest) }
+val bundledPluginsTest by tasks.registering(JavaExec::class) {
+    dependsOn(compileLifecycleTest)
+    classpath = files(lifecycleTestClasses) + mainSource.output + configurations.compileClasspath.get()
+    mainClass = "DesktopBundledPluginsTest"
+}
+tasks.check { dependsOn(lifecycleTest, pluginPickerTest, gameContentTest, bundledPluginsTest) }
 
 tasks.register<JavaExec>("bundleGame") {
     dependsOn(tasks.jar)
@@ -61,10 +66,21 @@ tasks.register<JavaExec>("bundleGame") {
     inputs.dir(original.map { File(it, "libs") })
     inputs.file(original.map { File(it, "game-lib.jar") })
     inputs.files(configurations.runtimeClasspath, tasks.jar.flatMap { it.archiveFile })
+    inputs.file(rootProject.file("scripts/PatchDesktopBackend.java"))
     outputs.file(gameJar)
     doFirst {
         args = listOf(file(original.get()).absolutePath, gameJar.get().asFile.absolutePath,
             "kim.der.relaycn.rwgdx.host.DesktopLauncher", tasks.jar.get().archiveFile.get().asFile.absolutePath) +
             configurations.runtimeClasspath.get().files.map { it.absolutePath }
+    }
+    doLast {
+        val result = providers.exec {
+            commandLine(File(System.getProperty("java.home"), "bin/java"),
+                rootProject.file("scripts/PatchDesktopBackend.java"), gameJar.get().asFile)
+            isIgnoreExitValue = true
+        }
+        print(result.standardOutput.asText.get())
+        System.err.print(result.standardError.asText.get())
+        result.result.get().assertNormalExitValue()
     }
 }

@@ -4,6 +4,11 @@ project(rw_rmlui LANGUAGES C CXX)
 include(FetchContent)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+if(MSVC)
+    # 源码统一为 UTF-8，不依赖构建机的系统代码页。
+    add_compile_options(/utf-8)
+endif()
 set(RMLUI_SAMPLES OFF CACHE BOOL "" FORCE)
 set(RMLUI_TESTS OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
@@ -12,20 +17,18 @@ set(RMLUI_LOTTIE_PLUGIN OFF CACHE BOOL "" FORCE)
 set(RMLUI_SVG_PLUGIN OFF CACHE BOOL "" FORCE)
 set(RMLUI_FONT_ENGINE freetype CACHE STRING "" FORCE)
 
-if(ANDROID OR WIN32)
-    # JNI 库自带同架构的字体引擎，安装时无需另配 FreeType 动态库。
-    set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
-    set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
-    set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
-    set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
-    set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
-    FetchContent_Declare(freetype
-        URL https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-14-3
-        URL_HASH SHA256=dc49de6b01a266eef4876a4dd34d9842c475d3e28ff2eff63bd2fb760ab56261
-        OVERRIDE_FIND_PACKAGE)
-    FetchContent_MakeAvailable(freetype)
-    add_library(Freetype::Freetype ALIAS freetype)
-endif()
+# 所有发行架构均自带字体引擎，避免用户再选择或安装同架构的 FreeType。
+set(FT_DISABLE_ZLIB ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_PNG ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
+set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
+FetchContent_Declare(freetype
+    URL https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-14-3
+    URL_HASH SHA256=dc49de6b01a266eef4876a4dd34d9842c475d3e28ff2eff63bd2fb760ab56261
+    OVERRIDE_FIND_PACKAGE)
+FetchContent_MakeAvailable(freetype)
+add_library(Freetype::Freetype ALIAS freetype)
 
 if(RMLUI_SOURCE_DIR)
     add_subdirectory("${RMLUI_SOURCE_DIR}" rmlui)
@@ -39,6 +42,9 @@ endif()
 add_library(rw_rmlui SHARED RmlBridge.cpp)
 target_compile_features(rw_rmlui PRIVATE cxx_std_17)
 target_link_libraries(rw_rmlui PRIVATE RmlUi::Core)
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    target_link_options(rw_rmlui PRIVATE -static-libgcc -static-libstdc++)
+endif()
 if(NOT ANDROID)
     # JNI 只需要 JVM 头文件；无头运行不依赖 AWT。
     find_package(JNI REQUIRED COMPONENTS JVM)
