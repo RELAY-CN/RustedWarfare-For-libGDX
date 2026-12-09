@@ -16,7 +16,7 @@ gradle :Desktop:bundleGame -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare
 
 产物为 `Desktop/build/dist/game-lib.jar`。将它放入游戏目录副本，使用 Java 17+ 从该目录运行 `java -jar game-lib.jar`。组包由 Framework `HostedGameCli` 执行，地图、字体和音频继续从游戏目录读取。
 
-启动时可安装和选择插件。默认插件目录为游戏 JAR 同级 `plugins/`，可用 `rw.plugins` 指定其他目录。`rw.ui` 选择界面，当前默认 ID 为 `rmlui`，对应插件必须已安装。
+缺插件时，启动窗口显示 libGDX 安装和选择页，支持拖入 JAR、粘贴路径和 Tab/Enter 操作；校验通过后在同一窗口进入游戏。默认插件目录为游戏 JAR 同级 `plugins/`，可用 `rw.plugins` 指定其他目录。`rw.ui` 选择界面，默认 ID 为 `rmlui`。`game-all.jar` 自带五种界面，外置同 ID 插件可以替换内嵌版本。
 
 ## 源码入口
 

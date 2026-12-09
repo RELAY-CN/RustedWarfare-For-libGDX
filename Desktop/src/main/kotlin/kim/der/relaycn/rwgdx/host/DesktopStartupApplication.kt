@@ -1,0 +1,286 @@
+package kim.der.relaycn.rwgdx.host
+
+import com.badlogic.gdx.ApplicationAdapter
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.Input
+import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.Pixmap
+import com.badlogic.gdx.graphics.Texture
+import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator
+import com.badlogic.gdx.scenes.scene2d.Actor
+import com.badlogic.gdx.scenes.scene2d.InputEvent
+import com.badlogic.gdx.scenes.scene2d.InputListener
+import com.badlogic.gdx.scenes.scene2d.Stage
+import com.badlogic.gdx.scenes.scene2d.ui.*
+import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener
+import com.badlogic.gdx.scenes.scene2d.utils.Drawable
+import com.badlogic.gdx.utils.ScreenUtils
+import com.badlogic.gdx.utils.viewport.ScreenViewport
+import kim.der.relaycn.rwframework.plugin.PluginDeclaration
+import kim.der.relaycn.rwgdx.graphics.GameFonts
+import kim.der.relaycn.rwgdx.plugin.HostResources
+import java.io.File
+import java.util.concurrent.Executors
+
+/** 缺插件时在同一个 GL 窗口完成安装；校验通过才创建游戏引擎。 */
+class DesktopStartupApplication : ApplicationAdapter() {
+    private var game: DesktopGameApplication? = null
+    private var stage: Stage? = null
+    private var skin: Skin? = null
+    private var generator: FreeTypeFontGenerator? = null
+    private val imports = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "rw-plugin-import").apply { isDaemon = true }
+    }
+    private var declarations = emptyList<PluginDeclaration>()
+    private var selectedUi = System.getProperty("rw.ui", "rmlui")
+    private var selectedProtocol = System.getProperty("rw.protocol", "legacy")
+    private var busy = false
+    private var disposed = false
+    private var message = "正在检查插件…"
+    private var draftPath = ""
+    private val focusOrder = mutableListOf<Actor>()
+    private var root: Table? = null
+    private var status: Label? = null
+    private var start: TextButton? = null
+    private var scroller: ScrollPane? = null
+
+    override fun create() {
+        try {
+            skin = createSkin()
+            stage = Stage(ScreenViewport()).also { Gdx.input.inputProcessor = it }
+            root = Table().apply { setFillParent(true); pad(24f) }
+            stage!!.addActor(root!!)
+            stage!!.addCaptureListener(object : InputListener() {
+                override fun keyDown(event: InputEvent, keycode: Int): Boolean {
+                    if (keycode == Input.Keys.ESCAPE) { Gdx.app.exit(); return true }
+                    if (keycode == Input.Keys.TAB) {
+                        val enabled = focusOrder.filter { (it !is Button || !it.isDisabled) && (it !is TextField || !it.isDisabled) }
+                        if (enabled.isEmpty()) return true
+                        val direction = if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) ||
+                            Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) -1 else 1
+                        val index = enabled.indexOf(stage!!.keyboardFocus)
+                        val next = if (index < 0) { if (direction < 0) enabled.lastIndex else 0 }
+                            else (index + direction + enabled.size) % enabled.size
+                        stage!!.keyboardFocus = enabled[next]
+                        scroller?.let { scroll ->
+                            scroll.validate()
+                            val target = enabled[next]
+                            scroll.scrollTo(target.x, target.y, target.width, target.height)
+                            scroll.updateVisualScroll()
+                        }
+                        event.stop()
+                        return true
+                    }
+                    val button = stage!!.keyboardFocus as? TextButton
+                    if (button != null && !button.isDisabled && keycode in listOf(Input.Keys.ENTER, Input.Keys.SPACE)) {
+                        button.fire(ChangeListener.ChangeEvent())
+                        event.stop()
+                        return true
+                    }
+                    return false
+                }
+            })
+            refresh(startWhenValid = true)
+        } catch (failure: Throwable) {
+            try { dispose() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+            throw failure
+        }
+    }
+
+    private fun createSkin(): Skin {
+        val result = Skin()
+        skin = result
+        val source = FreeTypeFontGenerator(GameFonts.resolve())
+        generator = source
+        val font = source.generateFont(FreeTypeFontGenerator.FreeTypeFontParameter().apply {
+            size = 20; incremental = true; characters = FreeTypeFontGenerator.DEFAULT_CHARS
+        })
+        result.add("default-font", font)
+        val pixels = Pixmap(1, 1, Pixmap.Format.RGBA8888)
+        val texture = try { pixels.setColor(Color.WHITE); pixels.fill(); Texture(pixels) }
+        finally { pixels.dispose() }
+        result.add("pixel", texture)
+        fun fill(hex: String): Drawable = result.newDrawable("pixel", Color.valueOf(hex)).apply {
+            leftWidth = 14f; rightWidth = 14f; topHeight = 10f; bottomHeight = 10f
+        }
+        result.add("default", Label.LabelStyle(font, Color.WHITE))
+        result.add("default", TextButton.TextButtonStyle().apply {
+            this.font = font; fontColor = Color.WHITE; disabledFontColor = Color.valueOf("ABB4BF")
+            up = fill("264357"); over = fill("356080"); down = fill("166546")
+            checked = fill("166546"); focused = fill("356080"); disabled = fill("26313C")
+        })
+        result.add("default", TextField.TextFieldStyle().apply {
+            this.font = font; fontColor = Color.WHITE
+            background = fill("162D3B"); focusedBackground = fill("264357")
+            cursor = result.newDrawable("pixel", Color.WHITE).apply { minWidth = 2f }
+            selection = result.newDrawable("pixel", Color.valueOf("356080"))
+        })
+        result.add("default", ScrollPane.ScrollPaneStyle().apply {
+            vScroll = result.newDrawable("pixel", Color.valueOf("162D3B")).apply { minWidth = 8f }
+            vScrollKnob = result.newDrawable("pixel", Color.valueOf("7894A4")).apply { minWidth = 8f; minHeight = 24f }
+        })
+        return result
+    }
+
+    private fun rebuild() {
+        root!!.clearChildren()
+        focusOrder.clear()
+        val body = Table().apply { defaults().growX().space(8f); pad(8f); top() }
+        fun text(value: String) = Label(value, skin).apply { setWrap(true) }
+        body.add(text("游戏插件")).row()
+        body.add(text("安装界面插件后开始游戏。可将 JAR 拖入窗口，也可粘贴完整路径导入。")).row()
+        body.add(text("插件目录：${DesktopPluginLoader.directory()}")).row()
+        body.add(button("复制插件目录") {
+            Gdx.app.clipboard.contents = DesktopPluginLoader.directory().absolutePath
+            status!!.setText("插件目录已复制。")
+        }).row()
+        body.add(text("插件 JAR 路径")).padTop(12f).row()
+        val path = TextField(draftPath, skin).apply {
+            isDisabled = busy
+            setFocusTraversal(false)
+            addListener(object : ChangeListener() {
+                override fun changed(event: ChangeEvent, actor: Actor) { draftPath = this@apply.text }
+            })
+        }
+        focusOrder += path
+        body.add(path).minHeight(48f).row()
+        body.add(button("导入插件") { importFiles(listOf(File(draftPath.trim().trim('"')))) }).row()
+        body.add(text("界面")).padTop(12f).row()
+        val interfaces = declarations.flatMap { declaration -> declaration.uiIds.map { it to declaration } }.sortedBy { it.first }
+        if (interfaces.isEmpty()) body.add(text("尚未安装界面插件，默认界面为 rmlui。")).row()
+        val uiButtons = mutableListOf<TextButton>()
+        interfaces.forEach { (id, declaration) ->
+            val available = declaration.supportsPlatform()
+            val label = if (available) id else "$id（不支持 ${PluginDeclaration.currentPlatform()}）"
+            val choice = button(label, available) {
+                selectedUi = id
+                uiButtons.forEach { it.isChecked = it.name == id }
+                updateSelection()
+            }.apply { name = id; setProgrammaticChangeEvents(false); isChecked = available && id == selectedUi }
+            uiButtons += choice
+            body.add(choice).row()
+        }
+        body.add(text("联机协议")).padTop(12f).row()
+        val protocols = listOf("legacy" to true) + declarations.flatMap { declaration ->
+            declaration.protocolIds.map { it to declaration.supportsPlatform() }
+        }
+        val protocolButtons = mutableListOf<TextButton>()
+        protocols.forEach { (id, available) ->
+            val label = if (id == "legacy") "原版协议" else if (available) id else "$id（当前平台不可用）"
+            val choice = button(label, available) {
+                selectedProtocol = id
+                protocolButtons.forEach { it.isChecked = it.name == id }
+                updateSelection()
+            }.apply { name = id; setProgrammaticChangeEvents(false); isChecked = available && id == selectedProtocol }
+            protocolButtons += choice
+            body.add(choice).row()
+        }
+        status = text(message)
+        body.add(status).padTop(12f).row()
+        body.add(button("刷新插件") { refresh() }).row()
+        start = button("开始游戏") { refresh(startWhenValid = true) }
+        body.add(start).row()
+        body.add(button("退出", enabled = true, duringWork = true) { Gdx.app.exit() }).row()
+        val scroll = ScrollPane(body, skin).apply { setScrollingDisabled(true, false); setFadeScrollBars(false) }
+        scroller = scroll
+        root!!.add(scroll).grow().maxWidth(880f)
+        stage!!.scrollFocus = scroll
+        updateSelection(preserveMessage = true)
+    }
+
+    private fun button(label: String, enabled: Boolean = true, duringWork: Boolean = false, action: () -> Unit): TextButton =
+        TextButton(label, skin).apply {
+            isDisabled = !enabled || (busy && !duringWork)
+            labelCell.minHeight(28f)
+            addListener(object : ChangeListener() {
+                override fun changed(event: ChangeEvent, actor: Actor) { if (!isDisabled) action() }
+            })
+            focusOrder += this
+        }
+
+    private fun selectionProblem(): String? = try {
+        DesktopPluginPicker.validate(declarations, selectedUi, selectedProtocol)
+        null
+    } catch (failure: Exception) { failure.message ?: failure.javaClass.simpleName }
+
+    private fun updateSelection(preserveMessage: Boolean = false) {
+        val problem = selectionProblem()
+        start!!.isDisabled = busy || problem != null
+        if (!preserveMessage) status!!.setText(problem ?: "已选择 $selectedUi，可以开始游戏。")
+    }
+
+    private fun refresh(startWhenValid: Boolean = false) = work("正在检查插件…", startWhenValid) {
+        DesktopPluginPicker.scan()
+    }
+
+    fun importFiles(files: List<File>) {
+        if (game != null || disposed || busy) return
+        work("正在导入插件…", install = files)
+    }
+
+    private fun work(progress: String, startWhenValid: Boolean = false, install: List<File> = emptyList(),
+        action: () -> List<PluginDeclaration> = { DesktopPluginPicker.scan() }) {
+        if (busy || disposed) return
+        busy = true
+        message = progress
+        rebuild()
+        val application = Gdx.app
+        imports.execute {
+            val importFailure = try {
+                install.forEach { DesktopPluginPicker.install(it, DesktopPluginLoader.directory()) }
+                null
+            } catch (failure: Exception) { failure }
+            val result = try { Result.success(action()) } catch (failure: Exception) { Result.failure(failure) }
+            application.postRunnable {
+                if (disposed) return@postRunnable
+                busy = false
+                result.fold({ found ->
+                    declarations = found
+                    val problem = selectionProblem()
+                    message = importFailure?.let { "导入失败：${it.message}。已刷新成功安装的插件。" }
+                        ?: problem ?: "已选择 $selectedUi，可以开始游戏。"
+                    if (startWhenValid && problem == null && importFailure == null) { startGame(); return@postRunnable }
+                }, { failure ->
+                    declarations = emptyList()
+                    message = "插件处理失败：${failure.message}。请检查文件后刷新。"
+                })
+                rebuild()
+            }
+        }
+    }
+
+    private fun startGame() {
+        // 此函数只从 postRunnable 进入，避免在控件派发事件时销毁其 Stage。
+        System.setProperty("rw.ui", selectedUi)
+        System.setProperty("rw.protocol", selectedProtocol)
+        closePicker()
+        imports.shutdown()
+        game = DesktopGameApplication().also { it.create() }
+    }
+
+    override fun render() {
+        game?.let { it.render(); return }
+        ScreenUtils.clear(0.035f, 0.065f, 0.095f, 1f)
+        stage?.let { it.act(Gdx.graphics.deltaTime.coerceAtMost(0.1f)); it.draw() }
+    }
+
+    override fun resize(width: Int, height: Int) {
+        game?.resize(width, height)
+        stage?.viewport?.update(width, height, true)
+    }
+    override fun pause() { game?.pause() }
+    override fun resume() { game?.resume() }
+    private fun closePicker() {
+        if (Gdx.input.inputProcessor === stage) Gdx.input.inputProcessor = null
+        HostResources.close({ stage?.dispose() }, { skin?.dispose() }, { generator?.dispose() })
+        stage = null; skin = null; generator = null
+        root = null; status = null; start = null; scroller = null
+        focusOrder.clear(); declarations = emptyList()
+    }
+    override fun dispose() {
+        if (disposed) return
+        disposed = true
+        imports.shutdown()
+        HostResources.close({ game?.dispose() }, { closePicker() })
+    }
+}

@@ -9,25 +9,23 @@ import java.util.Arrays;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-/** 调用生产导入入口验证冲突更新保全，以及无插件时的无图形启动提示。 */
+/** 调用生产声明预检与导入入口，不依赖窗口系统或提前构造插件。 */
 public final class DesktopPluginPickerTest {
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("desktop-picker-test-");
         String oldPlugins = System.getProperty("rw.plugins");
-        String oldHeadless = System.getProperty("java.awt.headless");
         String oldUi = System.getProperty("rw.ui");
         String oldOs = System.getProperty("os.name");
         String oldArch = System.getProperty("os.arch");
         try {
             Path directory = root.resolve("plugins");
             System.setProperty("rw.plugins", directory.toString());
-            System.setProperty("java.awt.headless", "true");
             System.clearProperty("rw.ui");
-            check(!DesktopPluginPicker.INSTANCE.choose(), "缺少插件应保留明确安装入口并停止启动");
+            check(!canStart(), "缺少插件应保留明确安装入口并停止启动");
             Path source = archive(root.resolve("source.jar"), "sample.plugin", "sample.Entry", "rmlui");
             DesktopPluginPicker.INSTANCE.install(source.toFile(), directory.toFile());
             byte[] installed = Files.readAllBytes(directory.resolve("sample.plugin.jar"));
-            check(DesktopPluginPicker.INSTANCE.choose(), "已安装默认界面应允许启动");
+            check(canStart(), "已安装默认界面应允许启动");
             Path conflict = archive(root.resolve("conflict.jar"), "other.plugin", "other.Entry", "rmlui");
             fails(() -> DesktopPluginPicker.INSTANCE.install(conflict.toFile(), directory.toFile()));
             check(!Files.exists(directory.resolve("other.plugin.jar")), "冲突插件不应落盘");
@@ -36,39 +34,44 @@ public final class DesktopPluginPickerTest {
             check(Arrays.equals(installed, Files.readAllBytes(directory.resolve("sample.plugin.jar"))), "损坏更新破坏旧插件");
             Path selected = directory.resolve("sample.plugin.jar");
             archive(selected, "sample.plugin", "sample.Entry", "rmlui", "requires=missing.plugin\n");
-            check(!DesktopPluginPicker.INSTANCE.choose(), "缺少 requires 依赖应在预检拒绝");
+            check(!canStart(), "缺少 requires 依赖应在预检拒绝");
             archive(directory.resolve("missing.plugin.jar"), "missing.plugin", "missing.Entry", "", "requires=sample.plugin\n");
-            check(!DesktopPluginPicker.INSTANCE.choose(), "循环依赖应在预检拒绝");
+            check(!canStart(), "循环依赖应在预检拒绝");
             archive(directory.resolve("missing.plugin.jar"), "missing.plugin", "missing.Entry", "", "apiVersion=2\n");
-            check(!DesktopPluginPicker.INSTANCE.choose(), "不兼容 API 应在预检拒绝");
+            check(!canStart(), "不兼容 API 应在预检拒绝");
             archive(directory.resolve("missing.plugin.jar"), "missing.plugin", "missing.Entry", "", "");
-            check(DesktopPluginPicker.INSTANCE.choose(), "完整依赖闭包应允许启动且不执行入口类");
+            check(canStart(), "完整依赖闭包应允许启动且不执行入口类");
             archive(directory.resolve("rocket.plugin.jar"), "rocket.plugin", "unloadable.Rocket", "librocket",
                 "supportedPlatforms=windows-x86,windows-x86_64\n");
             System.setProperty("os.name", "Linux");
             System.setProperty("os.arch", "aarch64");
-            check(DesktopPluginPicker.INSTANCE.choose(), "不支持的未选插件不能阻止默认 rmlui 启动");
+            check(canStart(), "不支持的未选插件不能阻止默认 rmlui 启动");
             try (var loader = new DesktopPluginLoader(directory.toFile())) {
                 var declarations = PluginDeclaration.Companion.discover(loader.getLoader());
-                var buttons = DesktopPluginPicker.INSTANCE.interfaceButtons(declarations, "librocket");
-                var rocket = buttons.stream().filter(button -> button.getActionCommand().equals("librocket")).findFirst().orElseThrow();
-                check(!rocket.isEnabled() && !rocket.isSelected(), "不支持的 libRocket 必须显示但禁用");
-                check(rocket.getText().contains("linux-arm64"), "禁用项必须说明当前平台原因");
+                var rocket = declarations.stream().filter(plugin -> plugin.getUiIds().contains("librocket")).findFirst().orElseThrow();
+                check(!rocket.supportsPlatform("linux-arm64"), "不支持的 libRocket 必须禁用");
             }
             System.setProperty("rw.ui", "librocket");
-            check(!DesktopPluginPicker.INSTANCE.choose(), "直接指定 libRocket 必须在引擎启动前拒绝");
+            check(!canStart(), "直接指定 libRocket 必须在引擎启动前拒绝");
             System.clearProperty("rw.ui");
             archive(directory.resolve("conflict.plugin.jar"), "conflict.plugin", "conflict.Entry", "rmlui");
-            check(!DesktopPluginPicker.INSTANCE.choose(), "外部直接写入的冲突声明应在预检拒绝");
+            check(!canStart(), "外部直接写入的冲突声明应在预检拒绝");
             System.out.println("PASS: desktop picker import, missing UI, conflict and failed update preservation");
         } finally {
             if (oldPlugins == null) System.clearProperty("rw.plugins"); else System.setProperty("rw.plugins", oldPlugins);
-            if (oldHeadless == null) System.clearProperty("java.awt.headless"); else System.setProperty("java.awt.headless", oldHeadless);
             restore("rw.ui", oldUi); restore("os.name", oldOs); restore("os.arch", oldArch);
             try (var paths = Files.walk(root)) {
                 for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
             }
         }
+    }
+
+    private static boolean canStart() {
+        try {
+            DesktopPluginPicker.INSTANCE.validate(DesktopPluginPicker.INSTANCE.scan(),
+                System.getProperty("rw.ui", "rmlui"), System.getProperty("rw.protocol", "legacy"));
+            return true;
+        } catch (Exception expected) { return false; }
     }
 
     private static void restore(String name, String value) {
