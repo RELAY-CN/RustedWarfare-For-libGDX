@@ -34,7 +34,8 @@ internal class NativeRocket(private val resources: File) : b(), AutoCloseable {
     }
 
     override fun HandleEvent(script: String) = event(script)
-    override fun TranslateString(text: String): String = translate(text)
+    // 原生层将非 null 视为替换后的 RML；原样返回会触发无穷重解析。
+    override fun TranslateString(text: String): String? = translate(text).takeUnless { it == text }
     override fun newDocumentLoaded(document: ElementDocument) {
         if (height < 800) document.addClass("smallScreen")
         // 原版 convertTextOnPage 在载入后处理动态属性、标题阴影副本与 Unicode 字体类。

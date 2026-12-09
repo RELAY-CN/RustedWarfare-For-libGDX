@@ -28,8 +28,8 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         check(renderer == null)
         this.client = client; this.host = host; state = client.snapshot()
         interpreter = OriginalGameScripts(client, this, ::invoke) { message -> host.post(Runnable { Gdx.app.error("OriginalRmlUi", message) }) }
-        Gdx.files.internal("translations/Strings.properties").reader("UTF-8").use { translations.load(it) }
-        val localized = Gdx.files.internal("translations/Strings_zh_cn.properties")
+        resource("translations/Strings.properties").reader("UTF-8").use { translations.load(it) }
+        val localized = resource("translations/Strings_zh_cn.properties")
         if (localized.exists()) localized.reader("UTF-8").use { translations.load(it) }
         createContext()
     }
@@ -50,7 +50,7 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
 
     private fun readResource(path: String): ByteArray {
         val normalized = originalResourcePath(path)
-        val bytes = Gdx.files.internal(normalized).readBytes()
+        val bytes = resource(normalized).readBytes()
         if (!normalized.endsWith(".rml") && !normalized.endsWith(".rcss")) return bytes
         var text = bytes.toString(Charsets.UTF_8)
         // libRocket 的字体名称映射到已加载的同一字体，保留原文档与样式规则。
@@ -69,6 +69,9 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         }
         return text.toByteArray(Charsets.UTF_8)
     }
+
+    private fun resource(path: String) =
+        Gdx.files.internal(originalInternalPath(path, Gdx.app.type == Application.ApplicationType.Desktop))
 
     private fun invoke(name: String, args: List<Any?>): Any? = when (name) {
         "isIOS" -> Gdx.app.type == Application.ApplicationType.iOS

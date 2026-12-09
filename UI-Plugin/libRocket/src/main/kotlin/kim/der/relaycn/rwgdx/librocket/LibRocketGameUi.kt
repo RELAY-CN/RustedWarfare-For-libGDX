@@ -19,6 +19,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     private val expressions = Regex("\\$\\{([^}]+)}")
     private lateinit var interpreter: OriginalGameScripts
     private val scripts = ArrayDeque<String>()
+    override val showsGameBackground = true
 
     override fun attach(client: GameClient, host: UiHost) {
         check(rocket == null && !closed)

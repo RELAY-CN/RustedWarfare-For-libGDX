@@ -1,5 +1,9 @@
 package kim.der.relaycn.rwgdx.originalrml
 
+/** 桌面安装目录保留 assets 层，Android 的 internal 文件系统已以该层为根。 */
+internal fun originalInternalPath(path: String, desktop: Boolean): String =
+    if (desktop && !path.startsWith("res/")) "assets/$path" else path
+
 /** 原版前缀只映射到资源根目录；相对路径允许回到根内，绝不越出根。 */
 internal fun originalResourcePath(source: String): String {
     val path = source.replace('\\', '/')
