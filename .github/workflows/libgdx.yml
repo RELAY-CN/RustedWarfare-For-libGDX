@@ -232,7 +232,8 @@ jobs:
           EOF
 
   cleanup-staging:
-    if: ${{ always() && needs.release-desktop.result == 'success' }}
+    # 中间包只供汇总使用；无论汇总成败都清理，避免失败运行的下载列表暴露矩阵制品。
+    if: ${{ always() }}
     needs: [desktop, rmlui-desktop, release-desktop]
     runs-on: ubuntu-24.04
     permissions:
