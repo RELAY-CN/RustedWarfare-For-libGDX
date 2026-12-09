@@ -56,7 +56,7 @@ val androidGl by tasks.registering {
 }
 val backendPatchClasses = layout.buildDirectory.dir("backend-patcher")
 val compileBackendPatch by tasks.registering(JavaCompile::class) {
-    source(fileTree("tools") { include("*.java") })
+    source(rootProject.file("scripts/PatchAndroidBackend.java"))
     classpath = backendPatchTools
     destinationDirectory = backendPatchClasses
     options.release = 17

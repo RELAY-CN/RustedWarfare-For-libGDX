@@ -8,6 +8,6 @@
 gradle :Java-Doc:dokkaGenerateHtml -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare" "-PoriginalAndroidJar=/games/android-1.15.jar" "-PoriginalApk=/games/RustedWarfare-1.15.apk" "-PandroidSdk=/opt/android-sdk"
 ```
 
-打开 `Java-Doc/pages/snapshot/index.html` 查看 `Core`、`Desktop`、`Android`、`RmlUi`、`Plugin-ClassicUi` 和 `Desktop-LwJGL3` 的 API 文档。
+打开 `Java-Doc/pages/snapshot/index.html` 查看 `Core`、`Desktop`、`Android`、`RmlUi`、`UI-Plugin` 下五个插件和 `Desktop-LwJGL3` 的 API 文档。
 
 Build Tools 目录名不同时传入 `-PandroidBuildTools=<目录名>`。离线时可用 `-PapktoolJar=<路径>` 指定本地 Apktool。

@@ -5,11 +5,14 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import com.badlogic.gdx.InputAdapter
 import android.view.KeyEvent
+import android.os.Build
 import com.corrodinggames.rts.gameFramework.k
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.plugin.GdxPlugins
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.plugin.HostResources
+import kim.der.relaycn.rwgdx.ui.DesignedGameUiTheme
+import kim.der.relaycn.rwgdx.ui.GameUiTheme
 
 class AndroidGameApplication(
     private val activity: RwGdxActivity,
@@ -57,7 +60,8 @@ class AndroidGameApplication(
                 check(id != 0) { "Missing original image: $name" }
                 return activity.resources.openRawResource(id).use { it.readBytes() }
             }
-        }, activity.pluginLoader.loader, uiId, protocolId, storage = AndroidPluginStorage(activity))
+        }, activity.pluginLoader.loader, uiId, protocolId,
+            extraServices = materialTheme(), storage = AndroidPluginStorage(activity))
         ui = GameUiController(plugins.client, this)
         ui.replace(plugins.createUi(uiId))
         Gdx.input.setCatchKey(Input.Keys.BACK, true)
@@ -96,6 +100,21 @@ class AndroidGameApplication(
             override fun touchCancelled(x: Int, y: Int, pointer: Int, button: Int) = touchUp(x, y, pointer, button)
         }
         resize(width,height)
+    }
+
+    private fun materialTheme(): Map<Class<*>, Any> {
+        if (uiId != "material" || Build.VERSION.SDK_INT < 31) return emptyMap()
+        // 每次启动读取当前壁纸色，Android ARGB 转为主题使用的 RGB 十六进制。
+        fun color(id: Int) = (activity.getColor(id) and 0xffffff).toString(16).padStart(6, '0')
+        val theme = object : DesignedGameUiTheme(
+            canvas = color(android.R.color.system_neutral1_900),
+            surface = color(android.R.color.system_neutral1_800),
+            accent = color(android.R.color.system_accent1_200),
+            onAccent = color(android.R.color.system_accent1_800),
+            text = color(android.R.color.system_neutral1_100),
+            radius = 14,
+        ) {}
+        return mapOf(GameUiTheme::class.java to theme)
     }
 
     override fun resize(width: Int, height: Int) {

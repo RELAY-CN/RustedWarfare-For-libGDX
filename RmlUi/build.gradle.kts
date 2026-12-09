@@ -27,6 +27,7 @@ val configureNative by tasks.registering(Exec::class) {
     inputs.property("cmakeArgs", providers.gradleProperty("nativeCmakeArgs").orElse(""))
     inputs.property("rmluiSourceDir", providers.gradleProperty("rmluiSourceDir").orElse(""))
     inputs.property("freetypeSourceDir", providers.gradleProperty("freetypeSourceDir").orElse(""))
+    inputs.property("nativeJdkHome", providers.gradleProperty("nativeJdkHome").orElse(System.getProperty("java.home")))
     outputs.file(nativeBuild.map { it.file("CMakeCache.txt") })
     commandLine(cmake.get(), "--fresh", "-S", file("Native"), "-B", nativeBuild.get().asFile, "-DCMAKE_BUILD_TYPE=Release")
     doFirst {
@@ -35,6 +36,8 @@ val configureNative by tasks.registering(Exec::class) {
         providers.gradleProperty("ninjaExecutable").orNull?.let { args("-DCMAKE_MAKE_PROGRAM=$it") }
         providers.gradleProperty("rmluiSourceDir").orNull?.let { args("-DRMLUI_SOURCE_DIR=$it") }
         providers.gradleProperty("freetypeSourceDir").orNull?.let { args("-DFETCHCONTENT_SOURCE_DIR_FREETYPE=$it") }
+        // x86 Windows 必须使用仍定义 __stdcall 的匹配 JNI 头文件。
+        args("-DJAVA_HOME=" + providers.gradleProperty("nativeJdkHome").getOrElse(System.getProperty("java.home")).replace(File.separatorChar, '/'))
         providers.gradleProperty("nativeCmakeArgs").orNull?.split(';')?.let { args(it) }
     }
 }

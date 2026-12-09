@@ -6,6 +6,8 @@
 local.properties
 *.keystore
 /.cache/
+/dependence/*.apk
+/dependence/*.jar
 /.tools/
 /.codex-tasks/
 AGENTS.md

@@ -6,13 +6,17 @@
 
 | 模块 | 内容 |
 | --- | --- |
-| `Core` | `GdxCanvas`、`GdxImage`、`GdxPaint` 与默认 Scene2D UI |
+| `Core` | `GdxCanvas`、`GdxImage`、`GdxPaint` 与共享 Scene2D 控件 |
 | `Desktop` | `DesktopLauncher`、桌面引擎适配、输入、音频与组包入口 |
 | `Android` | `RwGdxActivity`、`AndroidGameRenderer`、`AndroidGameClient`、触摸与生命周期适配 |
-| `RmlUi` | `RmlGameUiFactory`、RML 页面、libGDX 绘制回调与 JNI 桥 |
-| `Plugin-ClassicUi` | 使用原版素材的 Scene2D 界面插件，注册 `classic` 工厂 |
+| `RmlUi` | 原版 RML 路径加载、libGDX 绘制回调与 JNI 桥 |
+| `UI-Plugin/libRocket` | 原版 libRocket 桌面插件，注册 `librocket` |
+| `UI-Plugin/RmlUi-libRocket` | RmlUi 原版文档插件，注册默认选择 `rmlui` |
+| `UI-Plugin/MaterialDesign` | Material 导航与卡片界面，注册 `material` |
+| `UI-Plugin/HumanInterfaceGuidelines` | 分组界面与自适应分栏，注册 `hig` |
+| `UI-Plugin/FluentDesign` | Fluent 侧栏与命令区，注册 `fluent` |
 | `Desktop-LwJGL3` | 保留旧桌面兼容路径的技术探索 |
-| `Java-Doc` | 使用 Dokka 聚合其余六个模块的 API 文档 |
+| `Java-Doc` | 使用 Dokka 聚合宿主、桥接库与五个插件的 API 文档 |
 
 Framework 的 `API` 定义 `GameClient`、`GameUi`、`UiHost` 和 `GameUiController`。宿主通过 `GdxPlugins` 将平台客户端或选定协议包装为 `PluginGameClient`，再交给 Controller 和 UI；装饰层转发命令与事件，并合并插件设置快照。Controller 读取初始快照，通过 `UiHost.post` 投递后续订阅；平台客户端负责与原版引擎交互。
 
@@ -26,7 +30,9 @@ Framework 的 `API` 定义 `GameClient`、`GameUi`、`UiHost` 和 `GameUiControl
 
 ## 替换 UI
 
-默认界面 `classic` 由 `ClassicUiPlugin` 注册，使用原版素材和 Scene2D 控件呈现近似原版的样式。标准 Scene2D 工厂的 ID 为 `libgdx`，RmlUi 的 ID 为 `rmlui`。三种界面均提供单人、建房、加入、房间、地图、设置与暂停页。桌面和 Android 的 `GameClient` 将 UI 命令接到各自的原版引擎，覆盖房间配置、队伍与观战、踢人、开局、聊天及设置保存。入房使用异步连接，并处理取消、握手超时与过期回调。
+默认选择为 `rmlui`，五种界面分别构建和安装。桌面启动时可导入插件 JAR，Android 启动页可导入插件 APK 或选择已安装的插件应用。两端的 `GameClient` 接入房间、开局、聊天与设置，`GameContent` 定义场景、服务器、存档、回放、模组、按键和插件页操作。宿主只声明真实可用的内容能力；未接通的功能会显示不可用原因。
+
+原版文档插件正在补齐页面脚本与动态内容，当前编译成功不代表原版全部页面已通过运行验收。三套设计插件共用类型化页面动作，同时保留各自导航和布局。`Plugin-ClassicUi` 已由五模块结构取代。
 
 新插件继承 Framework 的 `BaseGamePlugin` 并提供公开无参构造，在加载时注册 `GameUiFactory`、设置或协议工厂。宿主只按文本读取以下入口索引，不提前构造未选插件。
 
@@ -50,7 +56,7 @@ uiIds=my-ui
 java -Drw.ui=my-ui -jar game-lib.jar
 ```
 
-`my-ui` 必须与工厂的 `id` 一致，找不到工厂时启动报错。Android 从应用私有 `filesDir/plugins` 加载 JAR，文件根目录必须包含 `classes.dex`。Android 的 `rw.ui` Intent 字符串参数优先于同名系统属性，启动示例见[构建文档](build.md#选择界面)。两端的界面切换与生命周期由 `GameUiController` 管理。
+`my-ui` 必须与工厂的 `id` 一致，找不到时回到插件选择入口。Android 导入到应用私有 `filesDir/plugins`，APK 根目录必须包含有效 DEX、Manifest 和唯一插件声明；也可选择声明 `CONFIGURE_PLUGIN` 的已安装应用。仅准备选中插件及其依赖的 DEX 和当前进程 ABI 原生库。两端的界面切换与生命周期由 `GameUiController` 管理。
 
 插件设置使用 `rw-framework-plugins` 存储：桌面使用 libGDX Preferences，Android 使用应用私有 SharedPreferences。插件与设置事务、注册项和协议实例均由 Framework 管理生命周期。
 
@@ -60,7 +66,7 @@ java -Drw.ui=my-ui -jar game-lib.jar
 
 ## RmlUi
 
-RmlUi 通过 `RmlGameUiFactory`（ID 为 `rmlui`）接入 `GameUi`。`RmlNative` 用 JNI 传递几何、纹理、裁剪、输入与按钮事件，由 `RmlRenderer` 使用 libGDX 绘图。原生调用在渲染线程执行。[RmlUi 项目](https://github.com/mikke89/RmlUi)
+RmlUi 由 `OriginalRmlUiPlugin`（ID 为 `rmlui`）接入 `GameUi`。`RmlNative` 用 JNI 传递几何、纹理、裁剪、输入、内联事件和 DOM 访问，由 `RmlRenderer` 使用 libGDX 绘图。脚本事件在 JNI 返回后执行，避免重入原生上下文。[RmlUi 项目](https://github.com/mikke89/RmlUi)
 
 Linux x86 和 x86-64 的 JNI 库均已编译，Android 包包含四种 ABI 的 JNI 库。Linux x86-64 与 Android 9 x86-64 已从 RmlUi 菜单进入单人对局。Linux x86 完整客户端、Android 其他 ABI 和 Windows 的 RmlUi 运行仍待实测。[选择界面](build.md#选择界面) · [运行画面](../README.md#运行画面)
 

@@ -35,7 +35,7 @@ tasks.register<Exec>("verifyDesktopNative") {
     doFirst {
         val javaHome = providers.gradleProperty("nativeSmokeJavaHome").getOrElse(System.getProperty("java.home"))
         commandLine(File(javaHome, "bin/java"), "--class-path",
-            layout.buildDirectory.dir("native-smoke").get().asFile.absolutePath + "/*",
+            fileTree(layout.buildDirectory.dir("native-smoke")) { include("*.jar") }.asPath,
             rootProject.file("scripts/RmlNativeSmoke.java"))
     }
 }

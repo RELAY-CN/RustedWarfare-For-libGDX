@@ -143,7 +143,7 @@ jobs:
           args=("-PoriginalDir=$GITHUB_WORKSPACE/Desktop-LwJGL3/libs/1.15" "-PrmluiArchitecture=$ARCH")
           task=:UI-Plugin:RmlUi-libRocket:verifyDesktopNative
           if [ "$TARGET" = win-x86 ]; then
-            args+=("-PnativeSmokeJavaHome=$JAVA32")
+            args+=("-PnativeSmokeJavaHome=$JAVA32" "-PnativeJdkHome=$JAVA32")
           elif [ "$TARGET" = linux-arm ]; then
             args+=('-PnativeCmakeArgs=-DCMAKE_SYSTEM_NAME=Linux;-DCMAKE_SYSTEM_PROCESSOR=arm;-DCMAKE_C_COMPILER=arm-linux-gnueabihf-gcc;-DCMAKE_CXX_COMPILER=arm-linux-gnueabihf-g++')
             task=:UI-Plugin:RmlUi-libRocket:nativeSmokeFiles
@@ -152,8 +152,9 @@ jobs:
           if [ "$TARGET" = linux-arm ]; then
             mkdir -p build
             cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf build/smoke-font.ttf
+            printf -v classpath '%s:' UI-Plugin/RmlUi-libRocket/build/native-smoke/*.jar
             docker run --rm --platform linux/arm/v7 -v "$PWD:/work" -w /work \
-              arm32v7/eclipse-temurin:17 java -Drw.smoke.font=/work/build/smoke-font.ttf -cp 'UI-Plugin/RmlUi-libRocket/build/native-smoke/*' scripts/RmlNativeSmoke.java
+              arm32v7/eclipse-temurin:17 java -Drw.smoke.font=/work/build/smoke-font.ttf -cp "${classpath%:}" scripts/RmlNativeSmoke.java
           fi
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -267,14 +268,16 @@ jobs:
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
           sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Prepare original Android inputs
-        env:
-          INPUTS_URL: ${{ secrets.RW_ANDROID_INPUTS_URL }}
         run: |
-          test -n "$INPUTS_URL" || { echo '::error::Set RW_ANDROID_INPUTS_URL to the Android input ZIP URL'; exit 1; }
-          curl --fail --location --silent --show-error --retry 2 "$INPUTS_URL" -o "$RUNNER_TEMP/android-inputs.zip"
-          unzip -q "$RUNNER_TEMP/android-inputs.zip" -d "$RUNNER_TEMP/android-inputs"
-          test -f "$RUNNER_TEMP/android-inputs/original.apk"
-          test -f "$RUNNER_TEMP/android-inputs/original.jar"
+          mkdir -p dependence
+          base=https://github.com/RELAY-CN/All-Res-Files/releases/download/android-1.15
+          for extension in apk jar; do
+            curl --fail --location --silent --show-error --retry 2 "$base/1.15.$extension" -o "dependence/1.15.$extension"
+          done
+          sha256sum --check <<'EOF'
+          3f2da87c881ea0dd62d536066e62003fa14d434d265f47c6ba6d80ff5bb83d9e  dependence/1.15.apk
+          b4bcf805dbd330c7354c833004b9c9a46d3ebfb87443aba79e9d3d3a1fdfb601  dependence/1.15.jar
+          EOF
       - name: Build and sign Android plugins
         env:
           SIGNING_JSON: ${{ secrets.RELAYCN_GITHUBACTION }}
@@ -289,8 +292,8 @@ jobs:
           SIGNING_JSON: ${{ secrets.RELAYCN_GITHUBACTION }}
         run: |
           python3 scripts/prepare-signing.py -- gradle --no-daemon :Android:check :Android:bundleRelease \
-            "-PoriginalApk=$RUNNER_TEMP/android-inputs/original.apk" \
-            "-PoriginalAndroidJar=$RUNNER_TEMP/android-inputs/original.jar" \
+            "-PoriginalApk=$GITHUB_WORKSPACE/dependence/1.15.apk" \
+            "-PoriginalAndroidJar=$GITHUB_WORKSPACE/dependence/1.15.jar" \
             "-PandroidNdk=$ANDROID_HOME/ndk/28.2.13676358" --stacktrace
       - name: Assemble Android download
         run: |
