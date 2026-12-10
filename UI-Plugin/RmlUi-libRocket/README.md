@@ -25,10 +25,10 @@ gradle :UI-Plugin:RmlUi-libRocket:verifyOriginalScripts :UI-Plugin:RmlUi-libRock
 
 ## Android 插件
 
-准备 SDK Platform 35、Build Tools 35.0.0、NDK r28c、CMake 和 Ninja。构建会生成四个 ABI 的 JNI 库。
+准备 SDK Platform 35、Build Tools 35.0.0、NDK r28c、CMake、Ninja，以及原版桌面安装中的 `assets/gui/` 目录。RmlUi 插件 APK 会携带该目录，Android 原版 APK 本身不含这些 RML/RCSS 文件。构建会生成四个 ABI 的 JNI 库。
 
 ```shell
-gradle :UI-Plugin:RmlUi-libRocket:alignApk -PframeworkLocal "-PandroidSdk=/opt/android-sdk" "-PandroidNdk=/opt/android-ndk-r28c"
+gradle :UI-Plugin:RmlUi-libRocket:alignApk -PframeworkLocal "-PandroidSdk=/opt/android-sdk" "-PandroidNdk=/opt/android-ndk-r28c" "-PoriginalGuiDir=/games/Rusted Warfare/assets/gui"
 ```
 
 待签名产物为 `UI-Plugin/RmlUi-libRocket/build/outputs/RmlUi-libRocket-unsigned.apk`。配置正式签名后运行 `:UI-Plugin:RmlUi-libRocket:bundleRelease`，生成同目录的 `RmlUi-libRocket.apk`。签名变量与宿主导入流程见[插件总览](../README.md#打包与安装)。
