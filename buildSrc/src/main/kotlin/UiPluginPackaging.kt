@@ -86,10 +86,17 @@ class UiPluginPackaging : Plugin<Project> {
             }
         }
         val nativeLibraries = if (name == "RmlUi-libRocket") registerRmlUiAndroidLibraries() else emptyMap()
+        // 原版 Android 不含 RML 界面；RmlUi 插件 APK 携带桌面原版 gui，宿主资源缺失时由插件类加载器读取。
+        val originalGui = if (name == "RmlUi-libRocket") providers.gradleProperty("originalGuiDir")
+            .orElse(providers.gradleProperty("originalDir").map { "$it/assets/gui" }).map { File(it) } else null
         val unsigned = layout.buildDirectory.file("plugin/unsigned.apk")
         tasks.register("assembleUnsigned") {
             dependsOn(dexPlugin, linkResources)
             inputs.files(pluginJar.flatMap { it.archiveFile }, dex, resources, nativeLibraries.values)
+            originalGui?.let { gui ->
+                inputs.property("originalGui", gui.map { it.absolutePath }.orElse(""))
+                gui.orNull?.let { inputs.dir(it) }
+            }
             outputs.file(unsigned)
             doLast {
                 ZipOutputStream(unsigned.get().asFile.outputStream()).use { out ->
@@ -103,7 +110,9 @@ class UiPluginPackaging : Plugin<Project> {
                     } }
                     dex.get().asFile.listFiles()!!.filter { it.extension == "dex" }.sorted().forEach { add(it.name, it.readBytes()) }
                     ZipFile(pluginJar.get().archiveFile.get().asFile).use { zip ->
-                        val entries = zip.entries().asSequence().filter { !it.isDirectory && !it.name.endsWith(".class") && it.name != "META-INF/MANIFEST.MF" }.toList()
+                        // .kotlin_module 只供编译器解析顶层声明，运行时不需要。
+                        val entries = zip.entries().asSequence().filter { !it.isDirectory && !it.name.endsWith(".class") &&
+                            !it.name.endsWith(".kotlin_module") && it.name != "META-INF/MANIFEST.MF" }.toList()
                         check(entries.count { it.name.startsWith("META-INF/rw-plugins/") && it.name.endsWith(".properties") } == 1) { "Each APK must declare exactly one plugin" }
                         val declaration = entries.single { it.name.startsWith("META-INF/rw-plugins/") && it.name.endsWith(".properties") }
                         val metadata = Properties().apply { zip.getInputStream(declaration).use { load(it) } }
@@ -111,6 +120,13 @@ class UiPluginPackaging : Plugin<Project> {
                         entries.forEach { add(it.name, zip.getInputStream(it).use { stream -> stream.readBytes() }) }
                     }
                     nativeLibraries.forEach { (abi, libraries) -> libraries.files.forEach { add("lib/$abi/${it.name}", it.readBytes()) } }
+                    originalGui?.let { gui ->
+                        val directory = gui.orNull ?: error("RmlUi Android 插件需要原版桌面 gui：传入 -PoriginalGuiDir=<Rusted Warfare/assets/gui>")
+                        check(File(directory, "mainMenu.rml").isFile) { "原版 gui 目录缺少 mainMenu.rml: $directory" }
+                        directory.walkTopDown().filter { it.isFile }.sortedBy { it.invariantSeparatorsPath }.forEach {
+                            add("rw-original/gui/" + it.relativeTo(directory).invariantSeparatorsPath, it.readBytes())
+                        }
+                    }
                 }
             }
         }

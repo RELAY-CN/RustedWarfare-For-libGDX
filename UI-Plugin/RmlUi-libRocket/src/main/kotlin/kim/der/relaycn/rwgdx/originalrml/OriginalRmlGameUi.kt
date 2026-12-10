@@ -1,12 +1,16 @@
 package kim.der.relaycn.rwgdx.originalrml
 
 import com.badlogic.gdx.Application
+import com.badlogic.gdx.Files
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
+import com.badlogic.gdx.files.FileHandle
+import com.badlogic.gdx.utils.GdxRuntimeException
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.graphics.GameFonts
 import kim.der.relaycn.rwgdx.rmlui.RmlNative
 import kim.der.relaycn.rwgdx.rmlui.RmlRenderer
+import java.io.InputStream
 import java.util.Properties
 
 /** 保留原 RML/RCSS 的文档结构与相对路径，不生成替代菜单。 */
@@ -70,8 +74,14 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         return text.toByteArray(Charsets.UTF_8)
     }
 
-    private fun resource(path: String) =
-        Gdx.files.internal(originalInternalPath(path, Gdx.app.type == Application.ApplicationType.Desktop))
+    private fun resource(path: String): FileHandle {
+        val internal = Gdx.files.internal(originalInternalPath(path, Gdx.app.type == Application.ApplicationType.Desktop))
+        if (internal.exists()) return internal
+        // 原版 Android 不含 RML 界面：读取插件 APK 携带的桌面 gui，或经父加载器读取宿主 APK 根目录资源。
+        val loader = OriginalRmlGameUi::class.java.classLoader
+        val bundled = listOf("rw-original/$path", path).firstOrNull { loader.getResource(it) != null } ?: return internal
+        return ClassLoaderFileHandle(loader, bundled)
+    }
 
     private fun invoke(name: String, args: List<Any?>): Any? = when (name) {
         "isIOS" -> Gdx.app.type == Application.ApplicationType.iOS
@@ -167,4 +177,10 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     }
     override fun close() { destroyContext(); scripts.clear(); history.clear() }
     private fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+}
+
+/** 经指定类加载器读取资源；DexClassLoader 可读取插件 APK 内的非类文件。 */
+private class ClassLoaderFileHandle(private val loader: ClassLoader, path: String) : FileHandle(path, Files.FileType.Classpath) {
+    override fun read(): InputStream = loader.getResourceAsStream(path()) ?: throw GdxRuntimeException("Original resource not found: ${path()}")
+    override fun exists(): Boolean = loader.getResource(path()) != null
 }
