@@ -40,8 +40,11 @@ tasks.register<Exec>("verifyDesktopNative") {
     }
 }
 
-tasks.register<JavaExec>("verifyOriginalScripts") {
+tasks.named<Test>("test") { failOnNoDiscoveredTests = false }
+
+val verifyOriginalScripts = tasks.register<JavaExec>("verifyOriginalScripts") {
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "kim.der.relaycn.rwgdx.originalrml.OriginalRmlScriptsCheckKt"
 }
+tasks.named("check") { dependsOn(verifyOriginalScripts) }
