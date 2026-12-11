@@ -33,10 +33,14 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
     private var closed = false
     private val fonts = mutableMapOf<Int, BitmapFont>()
     private var generator: FreeTypeFontGenerator? = null
+    /** 当前逻辑画布宽度。 */
     var width: Int = target?.width ?: 1; private set
+    /** 当前逻辑画布高度。 */
     var height: Int = target?.height ?: 1; private set
 
+    /** 调整逻辑画布尺寸；调整前提交当前绘制批次。 */
     fun resize(width: Int, height: Int) { require(width > 0 && height > 0); flush(); this.width = width; this.height = height }
+    /** 替换字体文件并清理旧字体缓存。 */
     fun configureFont(file: FileHandle) {
         flush(); fonts.values.forEach { it.dispose() }; fonts.clear(); generator?.dispose()
         generator = FreeTypeFontGenerator(file)
@@ -47,7 +51,9 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
             size = paint.textSize.toInt().coerceAtLeast(1); flip = true; incremental = true
         })
     }
+    /** 返回指定文本按当前字体绘制时的宽度。 */
     fun measureText(text: String, paint: GdxPaint = GdxPaint()): Float = GlyphLayout(font(paint), text).width
+    /** 返回当前字体的行高。 */
     fun textHeight(paint: GdxPaint = GdxPaint()): Float = font(paint).lineHeight
     /**
      * 结束上一画布批次，重置本画布的变换、状态栈和裁剪，再激活目标。
@@ -66,13 +72,16 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
         batch.transformMatrix = transform
         batch.begin(); drawing = true; active = this; applyClip()
     }
+    /** 提交当前 SpriteBatch 中已排队的绘制。 */
     fun flush() { if (drawing) batch.flush() }
+    /** 使用 ARGB 颜色清空当前画布。 */
     fun clear(argb: Int) {
         activate(); flush()
         val c = color(argb)
         Gdx.gl.glClearColor(c.r, c.g, c.b, c.a); Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
         target?.rendered = true
     }
+    /** 仅清空当前画布的 alpha 通道。 */
     fun clearAlpha() {
         activate(); flush(); Gdx.gl.glColorMask(false, false, false, true)
         Gdx.gl.glClearColor(0f, 0f, 0f, 0f); Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
@@ -89,14 +98,19 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
      */
     fun restore() { check(states.isNotEmpty()) { "Canvas state stack is empty" }; val s = states.pop(); transform.set(s.first); clip = s.second; changed(); if (active === this) applyClip() }
     private fun changed() { if (drawing) batch.transformMatrix = transform }
+    /** 平移当前变换矩阵。 */
     fun translate(x: Float, y: Float) { transform.translate(x, y, 0f); changed() }
+    /** 缩放当前变换矩阵。 */
     fun scale(x: Float, y: Float) { transform.scale(x, y, 1f); changed() }
+    /** 绕指定枢轴旋转当前变换矩阵。 */
     fun rotate(degrees: Float, x: Float = 0f, y: Float = 0f) { transform.translate(x, y, 0f).rotate(0f, 0f, 1f, degrees).translate(-x, -y, 0f); changed() }
+    /** 按当前变换设置矩形裁剪区域。 */
     fun clipRect(x: Float, y: Float, width: Float, height: Float) {
         val corners = arrayOf(Vector3(x,y,0f),Vector3(x+width,y,0f),Vector3(x,y+height,0f),Vector3(x+width,y+height,0f)).map { it.mul(transform) }
         clip = Rectangle(corners.minOf { it.x }, corners.minOf { it.y }, corners.maxOf { it.x } - corners.minOf { it.x }, corners.maxOf { it.y } - corners.minOf { it.y })
         if (active === this) applyClip()
     }
+    /** 关闭当前画布的矩形裁剪。 */
     fun resetClip() { clip = null; if (active === this) applyClip() }
     private fun applyClip() {
         flush(); val r = clip
@@ -153,6 +167,7 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
         if (tex.minFilter != filter || tex.magFilter != filter) { flush(); tex.setFilter(filter, filter) }
         batch.draw(tex, x, y, width/2, height/2, width, height, 1f, 1f, rotation, srcX, if (image.framebuffer != null) image.height-srcY-srcHeight else srcY, srcWidth, srcHeight, false, image.framebuffer == null)
     }
+    /** 按基线和对齐方式绘制文本。 */
     fun drawText(text: String, x: Float, baseline: Float, paint: GdxPaint = GdxPaint()) {
         val f = font(paint)
         val shift = when(paint.align) { GdxPaint.Align.LEFT -> 0f; GdxPaint.Align.CENTER -> measureText(text,paint)/2; GdxPaint.Align.RIGHT -> measureText(text,paint) }
@@ -177,9 +192,13 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
             }
         } finally { batch.begin(); drawing = true }
     }
+    /** 绘制矩形。 */
     fun drawRect(x: Float,y: Float,width: Float,height: Float,paint: GdxPaint = GdxPaint()) = shape(paint) { it.rect(x,y,width,height) }
+    /** 绘制圆形。 */
     fun drawCircle(x: Float,y: Float,radius: Float,paint: GdxPaint = GdxPaint()) = shape(paint) { it.circle(x,y,radius, maxOf(20, kotlin.math.sqrt(radius.coerceAtLeast(0f)).toInt()*8)) }
+    /** 绘制线段。 */
     fun drawLine(x1: Float,y1: Float,x2: Float,y2: Float,paint: GdxPaint = GdxPaint()) = shape(paint.copy(style=GdxPaint.Style.FILL)) { it.rectLine(x1,y1,x2,y2,paint.strokeWidth.coerceAtLeast(1f)) }
+    /** 按偶数个坐标绘制点。 */
     fun drawPoints(points: FloatArray, offset: Int, count: Int, paint: GdxPaint = GdxPaint()) {
         require(offset >= 0 && count >= 0 && offset+count <= points.size && count%2==0)
         shape(paint.copy(style=GdxPaint.Style.FILL)) { r -> for(i in offset until offset+count step 2) r.rect(points[i]-paint.strokeWidth/2,points[i+1]-paint.strokeWidth/2,paint.strokeWidth,paint.strokeWidth) }

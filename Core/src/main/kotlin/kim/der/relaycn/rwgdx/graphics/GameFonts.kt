@@ -6,6 +6,7 @@ import com.badlogic.gdx.files.FileHandle
 
 /** 桌面使用游戏字体，Android 使用系统提供的中日韩字体。 */
 object GameFonts {
+    /** 按平台候选路径查找可用的中日韩字体文件。 */
     fun resolve(): FileHandle {
         val candidates = mutableListOf(
             Gdx.files.internal("font/DroidSansFallback.ttf"),
