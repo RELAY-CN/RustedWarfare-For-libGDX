@@ -272,13 +272,15 @@ jobs:
         run: |
           mkdir -p dependence
           base=https://github.com/RELAY-CN/All-Res-Files/releases/download/android-1.15
-          for extension in apk jar; do
-            curl --fail --location --silent --show-error --retry 2 "$base/1.15.$extension" -o "dependence/1.15.$extension"
+          for input in 1.15.apk 1.15.jar 1.15-desktop-gui.zip; do
+            curl --fail --location --silent --show-error --retry 2 "$base/$input" -o "dependence/$input"
           done
           sha256sum --check <<'EOF'
           3f2da87c881ea0dd62d536066e62003fa14d434d265f47c6ba6d80ff5bb83d9e  dependence/1.15.apk
           b4bcf805dbd330c7354c833004b9c9a46d3ebfb87443aba79e9d3d3a1fdfb601  dependence/1.15.jar
+          4317b7d445e6ba72091ec17dbc15e5a3a5ea13f9a890356a28cda46f31fe09d8  dependence/1.15-desktop-gui.zip
           EOF
+          unzip -q dependence/1.15-desktop-gui.zip -d dependence
       - name: Build and sign Android plugins
         env:
           SIGNING_JSON: ${{ secrets.RELAYCN_GITHUBACTION }}
@@ -287,6 +289,7 @@ jobs:
             :UI-Plugin:RmlUi-libRocket:bundleRelease :UI-Plugin:MaterialDesign:bundleRelease \
             :UI-Plugin:HumanInterfaceGuidelines:bundleRelease :UI-Plugin:FluentDesign:bundleRelease \
             "-PoriginalDir=$GITHUB_WORKSPACE/Desktop-LwJGL3/libs/1.15" \
+            "-PoriginalGuiDir=$GITHUB_WORKSPACE/dependence/gui" \
             "-PandroidNdk=$ANDROID_HOME/ndk/28.2.13676358" --stacktrace
       - name: Build and sign Android game
         env:
