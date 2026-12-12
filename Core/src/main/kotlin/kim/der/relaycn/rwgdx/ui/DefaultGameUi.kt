@@ -331,7 +331,7 @@ class DefaultGameUi(
         }
     }
 
-    private fun navigationBar(vertical: Boolean): Table = Table().apply {
+    private fun navigationBar(vertical: Boolean): Table = Table(skin).apply {
         top()
         val entries = listOf("游戏" to GamePage.SINGLE_PLAYER, "联机" to GamePage.MULTIPLAYER,
             "资料库" to GamePage.SAVES, "设置" to GamePage.SETTINGS)
