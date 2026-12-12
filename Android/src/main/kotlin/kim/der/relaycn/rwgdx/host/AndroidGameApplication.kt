@@ -44,6 +44,14 @@ class AndroidGameApplication(
     }
 
     private fun initializeHost() {
+        // AndroidApplication 需要已初始化的后端处理 finish，即使插件在开局前失效。
+        val loader = try {
+            AndroidPluginLoader(activity, uiId, protocolId).loader
+        } catch (failure: Exception) {
+            dispose()
+            activity.showPluginError(failure)
+            return
+        }
         runtime = AndroidEngineRuntime.acquire(activity, rendererFactory)
         renderer = runtime.renderer
         engine = runtime.engine
@@ -60,7 +68,7 @@ class AndroidGameApplication(
                 check(id != 0) { "Missing original image: $name" }
                 return activity.resources.openRawResource(id).use { it.readBytes() }
             }
-        }, activity.pluginLoader.loader, uiId, protocolId,
+        }, loader, uiId, protocolId,
             extraServices = materialTheme(), storage = AndroidPluginStorage(activity))
         ui = GameUiController(plugins.client, this)
         ui.replace(plugins.createUi(uiId))
