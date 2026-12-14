@@ -7,6 +7,7 @@ import com.badlogic.gdx.backends.android.AndroidHostLifecycle
 
 /** 官方 Android backend 驱动游戏；平台适配固定，展示层由 UI 工厂选择。 */
 class RwGdxActivity : AndroidApplication() {
+    /** 优先从启动 Intent 读取插件选择，再查询系统属性，并以沉浸模式启动游戏。 */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val integration = DefaultAndroidGameIntegration()
@@ -29,6 +30,7 @@ class RwGdxActivity : AndroidApplication() {
         }
     }
 
+    /** 销毁已暂停的 libGDX 后端，即使清理失败也调用父类的销毁逻辑。 */
     override fun onDestroy() {
         try {
             // 后台 finish 不会再次触发 onPause，不能仅凭 isFinishing 判断已释放。

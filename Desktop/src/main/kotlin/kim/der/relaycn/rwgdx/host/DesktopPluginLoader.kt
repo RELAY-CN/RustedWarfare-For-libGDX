@@ -7,9 +7,11 @@ import kim.der.relaycn.rwframework.plugin.PluginDeclaration
 
 /** 外置同 ID 插件替换嵌套插件；父加载器统一提供 Framework、libGDX 和游戏类。 */
 class DesktopPluginLoader(external: List<File>) : AutoCloseable {
+    /** 按文件名顺序载入目录下扩展名为 jar 的文件，目录不存在时只使用内置插件。 */
     constructor(directory: File) : this(archives(directory))
 
     private var extracted: File? = null
+    /** 外置插件优先且已排除同 ID 内置插件的类加载器，随本对象关闭。 */
     val loader: URLClassLoader
 
     init {
@@ -58,6 +60,7 @@ class DesktopPluginLoader(external: List<File>) : AutoCloseable {
         return (isolated as java.io.Closeable).use { PluginDeclaration.discover(isolated) }
     }
 
+    /** 关闭类加载器并清理临时解包目录。两步均失败时，清理异常附在首个异常上。 */
     // 编译输入中的旧 Android stub 没有 URLClassLoader.close，实际桌面 JVM 从 Java 7 起实现 Closeable。
     override fun close() {
         var failure: Throwable? = null
@@ -75,6 +78,7 @@ class DesktopPluginLoader(external: List<File>) : AutoCloseable {
         }
     }
 
+    /** 提供外置插件目录的定位规则。 */
     companion object {
         private fun archives(directory: File): List<File> {
             if (!directory.exists()) return emptyList()

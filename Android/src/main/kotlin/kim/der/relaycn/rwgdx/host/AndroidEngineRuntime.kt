@@ -7,10 +7,15 @@ import kim.der.relaycn.rwgdx.audio.AndroidMusicFactory
 import kim.der.relaycn.rwgdx.audio.AndroidSoundFactory
 import kim.der.relaycn.rwgdx.plugin.HostResources
 
-/** 原版引擎和素材缓存为进程单例；每个 Activity 只租用当前 GL/音频后端。 */
+/**
+ * 原版引擎和素材缓存为进程单例；每个 Activity 只租用当前 GL/音频后端。
+ *
+ * @property renderer 进程内保留的渲染适配器，随 Activity 解绑和恢复图形资源。
+ */
 class AndroidEngineRuntime private constructor(context: Context, val renderer: AndroidEngineRenderer) {
     private val sounds = AndroidSoundFactory(context)
     private val music = AndroidMusicFactory(context)
+    /** 由 libGDX 驱动帧循环的原版引擎单例。 */
     val engine: k
     private var attached = true
 
@@ -48,6 +53,7 @@ class AndroidEngineRuntime private constructor(context: Context, val renderer: A
         Gdx.app.log("RustedWarfare", "Reattached engine resources to libGDX backend")
     }
 
+    /** 解除当前 Activity 对音频与图形后端的占用，保留进程内的引擎实例。 */
     fun detach() {
         if (!attached) return
         attached = false
@@ -55,9 +61,15 @@ class AndroidEngineRuntime private constructor(context: Context, val renderer: A
         Gdx.app.log("RustedWarfare", "Released Activity graphics and audio handles")
     }
 
+    /** 管理同一进程内唯一的运行时及其独占使用权。 */
     companion object {
         private var retained: AndroidEngineRuntime? = null
 
+        /**
+         * 首次获取时调用 factory 创建渲染器，后续使用应用上下文重新挂载已保留的运行时。
+         *
+         * @throws IllegalStateException 先前的 Activity 尚未调用 detach
+         */
         @Synchronized
         fun acquire(context: Context, factory: () -> AndroidEngineRenderer): AndroidEngineRuntime {
             val application = context.applicationContext

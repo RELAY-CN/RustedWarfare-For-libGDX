@@ -6,6 +6,7 @@ import kim.der.relaycn.rwframework.plugin.PluginDeclaration
 
 /** JNI 与原版 com.LibRocket 同属宿主加载器；插件只提供当前平台的库资源。 */
 object DesktopNativeLibraries {
+    /** 临时切换线程上下文类加载器以查找插件资源，由宿主初始化 LibRocket，退出时恢复原加载器。 */
     @JvmStatic
     fun initializeLibRocket(pluginLoader: ClassLoader) {
         val thread = Thread.currentThread()

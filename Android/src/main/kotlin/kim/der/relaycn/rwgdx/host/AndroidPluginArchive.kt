@@ -17,6 +17,7 @@ import java.util.zip.Adler32
 object AndroidPluginArchive {
     private const val MAX_APK_BYTES = 256L * 1024 * 1024
 
+    /** 在不继承宿主资源的临时加载器中汇总指定归档的插件声明。 */
     fun declarations(files: List<File>): List<PluginDeclaration> =
         URLClassLoader(files.map { it.toURI().toURL() }.toTypedArray(), null).use {
             PluginDeclaration.discover(it)
@@ -90,17 +91,20 @@ object AndroidPluginArchive {
         }
     }
 
+    /** 校验插件声明集合，并拒绝占用内置 legacy 标识的协议。 */
     fun validateDeclarations(declarations: List<PluginDeclaration>) {
         PluginDeclaration.validate(declarations)
         require(declarations.none { "legacy" in it.protocolIds }) { "插件协议与内置 legacy 冲突" }
     }
 
+    /** 返回所选界面、可选协议及其依赖的插件 ID 集合，legacy 由宿主提供。 */
     fun selected(declarations: List<PluginDeclaration>, ui: String, protocol: String?): Set<String> {
         validateDeclarations(declarations)
         return PluginDeclaration.select(declarations, ui, protocol.takeUnless { it == "legacy" })
             .map { it.descriptor.id }.toSet()
     }
 
+    /** 将每组归档视为一个整体，返回命中所选插件的所有分组文件。内置声明参与选择，不增加文件。 */
     @JvmOverloads
     fun selectedArchives(groups: List<List<File>>, ui: String, protocol: String?,
         builtin: List<PluginDeclaration> = emptyList()): List<File> {

@@ -5,7 +5,9 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowAdapter
 import java.io.File
 
+/** 配置桌面窗口并启动 LWJGL3 应用。 */
 object DesktopLauncher {
+    /** 创建启动界面，启用垂直同步并将窗口拖入的文件交给启动界面导入。 */
     @JvmStatic fun main(args: Array<String>) {
         val startup = DesktopStartupApplication()
         val config = Lwjgl3ApplicationConfiguration().apply {

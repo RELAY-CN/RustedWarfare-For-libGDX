@@ -38,6 +38,7 @@ class PluginPickerActivity : Activity() {
     private var pendingImport: Uri? = null
     private var configuringPackage: String? = null
 
+    /** 创建插件管理和启动控件，恢复等待配置结果的插件包名。 */
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(android.R.style.Theme_Material_Light_NoActionBar)
         super.onCreate(savedInstanceState)
@@ -71,6 +72,7 @@ class PluginPickerActivity : Activity() {
         launch = button("启动游戏") { startGame() }
     }
 
+    /** 返回前台时，若无后台任务或待导入文件则重新读取插件声明。 */
     override fun onResume() {
         super.onResume()
         if (!busy && pendingImport == null) refresh()
@@ -183,6 +185,7 @@ class PluginPickerActivity : Activity() {
             .putExtra("rw.ui", selectedUi).putExtra("rw.protocol", selectedProtocol))
     }
 
+    /** 校验并保存插件配置返回的选择，或将选中的 APK 交给后台导入流程。 */
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == CONFIGURE_PLUGIN) {
@@ -287,12 +290,15 @@ class PluginPickerActivity : Activity() {
     private fun row() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
         LinearLayout.LayoutParams.WRAP_CONTENT)
 
+    /** 请求中断正在处理的插件任务并放弃排队任务。 */
     override fun onDestroy() { worker.shutdownNow(); super.onDestroy() }
 
+    /** 保存正在配置的应用包名，以便重建后核对配置结果。 */
     override fun onSaveInstanceState(state: Bundle) {
         state.putString("configuringPackage", configuringPackage)
         super.onSaveInstanceState(state)
     }
 
+    /** 区分文件选择和外部插件配置页面的返回请求。 */
     companion object { private const val IMPORT_APK = 1; private const val CONFIGURE_PLUGIN = 2 }
 }

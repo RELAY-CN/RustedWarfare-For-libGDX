@@ -9,15 +9,18 @@ import java.net.URLClassLoader
 
 /** 选择和导入仅检查声明；界面在 libGDX 启动窗口中呈现。 */
 object DesktopPluginPicker {
+    /** 扫描默认目录和内置插件，返回合并后的声明并关闭临时类加载器。 */
     fun scan(): List<PluginDeclaration> = DesktopPluginLoader(DesktopPluginLoader.directory()).use {
         PluginDeclaration.discover(it.loader)
     }
 
+    /** 验证界面与协议选择，保留 legacy 作为内置协议标识。 */
     fun validate(declarations: List<PluginDeclaration>, ui: String, protocol: String) {
         require(declarations.none { "legacy" in it.protocolIds }) { "插件协议与内置 legacy 冲突" }
         PluginDeclaration.select(declarations, ui, protocol.takeUnless { it == "legacy" })
     }
 
+    /** 将单个插件复制到目标目录的临时文件，验证合并后的声明，再按插件 ID 原子替换目标 JAR。 */
     fun install(source: File, directory: File) {
         require(source.isFile && source.extension == "jar") { "请选择插件 JAR" }
         check(directory.isDirectory || directory.mkdirs()) { "无法创建插件目录" }

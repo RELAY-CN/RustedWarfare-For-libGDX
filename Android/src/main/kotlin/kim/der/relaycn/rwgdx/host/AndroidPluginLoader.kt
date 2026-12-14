@@ -14,6 +14,7 @@ import java.util.zip.ZipFile
 
 /** 宿主统一提供 Framework/libGDX 类型，只有选定入口及其依赖会执行插件代码。 */
 class AndroidPluginLoader(context: Context, ui: String, protocol: String?) {
+    /** 加载选定归档及其依赖的类加载器，无需外部文件时直接复用宿主加载器。 */
     val loader: ClassLoader
     init {
         val directory = directory(context)
@@ -38,16 +39,33 @@ class AndroidPluginLoader(context: Context, ui: String, protocol: String?) {
                 libraries.joinToString(File.pathSeparator).takeIf { it.isNotEmpty() }, javaClass.classLoader)
     }
 
+    /**
+     * 已安装且提供可用配置入口的插件应用。
+     *
+     * @property component 配置页面的组件名
+     * @property label 用于列表显示和排序的应用入口名称
+     * @property application 用于定位主包和拆分包的应用信息
+     */
     class Installed(val component: ComponentName, val label: String, val application: ApplicationInfo) {
+        /** 按主 APK 在前、拆分 APK 在后的顺序返回应用的全部归档。 */
         val archives: List<File> get() = listOf(File(application.sourceDir)) +
             application.splitSourceDirs.orEmpty().map(::File)
     }
 
+    /** 提供插件目录、选择记录和已安装插件应用的发现入口。 */
     companion object {
+        /** 用于查找和打开插件配置页面的 Intent 动作。 */
         const val CONFIGURE_ACTION = "kim.der.relaycn.rwframework.CONFIGURE_PLUGIN"
+        /** 返回应用私有文件目录下的插件路径，调用本方法不会创建目录。 */
         fun directory(context: Context) = File(context.filesDir, "plugins")
+        /** 返回记录插件应用、界面和协议选择的私有偏好设置。 */
         fun preferences(context: Context) = context.getSharedPreferences("rw-plugin-selection", Context.MODE_PRIVATE)
 
+        /**
+         * 按已启用的包名筛选插件应用，默认读取已保存的选择。
+         *
+         * @throws IllegalStateException 任一启用的包已无法找到
+         */
         fun selectedApplications(context: Context,
             enabled: Set<String> = preferences(context).getStringSet("packages", emptySet()).orEmpty()): List<Installed> {
             val applications = installed(context).filter { it.component.packageName in enabled }
@@ -56,6 +74,7 @@ class AndroidPluginLoader(context: Context, ui: String, protocol: String?) {
             return applications
         }
 
+        /** 查询导出且可用的插件配置页面，按包名去重并按显示名称排序。 */
         fun installed(context: Context): List<Installed> = context.packageManager.queryIntentActivities(
             Intent(CONFIGURE_ACTION).addCategory(Intent.CATEGORY_DEFAULT), PackageManager.MATCH_DEFAULT_ONLY,
         ).filter { it.activityInfo.exported && it.activityInfo.enabled && it.activityInfo.applicationInfo.enabled }
