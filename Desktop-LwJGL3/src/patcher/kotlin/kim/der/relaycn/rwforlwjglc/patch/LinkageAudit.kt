@@ -9,6 +9,12 @@ import java.util.jar.JarFile
 
 /** 按 JVM 描述符检查游戏和 Slick 引用的 LWJGL 方法与字段。 */
 object LinkageAudit {
+    /**
+     * 扫描运行包中游戏、适配层及框架的绑定引用，跳过多版本 JAR 的版本专用条目。
+     *
+     * @param args 唯一参数为待检查的运行包路径。
+     * @throws IllegalStateException 找不到引用的成员，或调用指令与目标类的接口标志不一致。
+     */
     @JvmStatic
     fun main(args: Array<String>) {
         val classes = mutableMapOf<String, ClassNode>()
@@ -60,10 +66,12 @@ object LinkageAudit {
         println("Native linkage audit passed: $count calls")
     }
 
+    /** 限定需核对成员签名的目标包，不要求本检查解析所有第三方依赖。 */
     private fun binding(owner: String) =
         owner.startsWith("org/lwjgl/") || owner.startsWith("kim/der/relaycn/rwforlwjglc/compat/") ||
             owner.startsWith("kim/der/relaycn/rwframework/")
 
+    /** 按名称和描述符沿继承关系查找方法，构造器仅查声明类，JDK 类型通过反射解析。 */
     private fun methodExists(
         classes: Map<String, ClassNode>,
         owner: String?,
@@ -94,6 +102,7 @@ object LinkageAudit {
                 )
     }
 
+    /** 在运行包收录的类、父类及接口中按名称和描述符匹配字段。 */
     private fun fieldExists(
         classes: Map<String, ClassNode>,
         owner: String?,

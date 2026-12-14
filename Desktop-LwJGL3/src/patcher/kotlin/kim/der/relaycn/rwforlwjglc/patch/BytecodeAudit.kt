@@ -15,6 +15,13 @@ import java.util.jar.JarFile
 
 /** 用游戏运行包自己的类加载器校验补丁。 */
 object BytecodeAudit {
+    /**
+     * 按运行包内的补丁清单校验字节码、成员签名和 Slick 资源回收的指令顺序。
+     * 只加载类以解析引用，不启动游戏或初始化窗口。
+     *
+     * @param args 唯一参数为包含 META-INF/rw-patches.txt 的运行包路径。
+     * @throws IllegalStateException ASM 报告诊断信息或关键指令布局不符合预期。
+     */
     @JvmStatic
     fun main(args: Array<String>) {
         val path = Path.of(args.single())

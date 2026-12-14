@@ -9,6 +9,7 @@ import org.objectweb.asm.commons.Remapper
 
 /** 将原版桌面代码中的 LWJGL 2 类型和方法描述符改写为 LWJGL 3 调用。 */
 object LegacyBindings {
+    /** 以 JVM 内部名为键，将旧版类型映射到 LWJGL 3 或桌面兼容层。 */
     private val types = buildMap {
         put("org/lwjgl/opengl/GLContext", "org/lwjgl/opengl/GL")
         put("org/lwjgl/opengl/ContextCapabilities", "org/lwjgl/opengl/GLCapabilities")
@@ -25,9 +26,17 @@ object LegacyBindings {
         put("org/lwjgl/openal/OpenALException", "kim/der/relaycn/rwforlwjglc/compat/NativeException")
         put("org/lwjgl/opengl/OpenGLException", "kim/der/relaycn/rwforlwjglc/compat/NativeException")
     }
+    /** 原版纹理类，其静态资源列表及对外字段引用需要一同改写。 */
     private const val RESOURCE_TYPE = "com/corrodinggames/rts/java/s"
+    /** 替换资源列表的弱引用容器，字段描述符与调用目标必须使用同一类型。 */
     private const val RESOURCE_LIST = "kim/der/relaycn/rwforlwjglc/runtime/WeakResourceList"
 
+    /**
+     * 在离屏补丁之后适配类型、字段描述符及旧版图形与音频调用。
+     *
+     * @param bytes 单个类的字节码。
+     * @return 命中映射时返回改写结果，未命中时原样返回输入数组。
+     */
     fun remap(bytes: ByteArray): ByteArray {
         val reader = ClassReader(bytes)
         val writer = ClassWriter(0)

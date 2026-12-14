@@ -7,6 +7,14 @@ import java.nio.file.Path
 
 /** 原版目录混放了两种位数的 Steam 和 Rocket 库，文件名不足以区分架构。 */
 object PlatformNatives {
+    /**
+     * 按文件头筛选目标平台的游戏库，跳过由新后端提供的 LWJGL、OpenAL 和 JInput。
+     *
+     * @param target 支持 windows-x64、windows-x86 和 linux-x64。
+     * @param directory 仅扫描该目录直接包含的常规文件。
+     * @param entries 原地写入 natives/目标平台/文件名，同名条目会被替换。
+     * @throws IllegalStateException 平台未知、目录不存在或缺少必需库。校验失败时已写入的条目不会回滚。
+     */
     fun collect(target: String, directory: Path, entries: MutableMap<String, ByteArray>) {
         val required = when (target) {
             "windows-x64" -> listOf("rocketConnector64.dll", "librocket64.dll", "freetype.dll")
@@ -52,6 +60,7 @@ object PlatformNatives {
         check(missing.isEmpty()) { "Missing $target game natives in $directory: ${missing.joinToString()}" }
     }
 
+    /** 按小端 ELF 或 PE 文件头识别支持的平台，无法匹配的文件返回 null。 */
     private fun architecture(bytes: ByteArray): String? {
         if (bytes.size < 64) {
             return null
