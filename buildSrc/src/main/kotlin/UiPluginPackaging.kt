@@ -13,6 +13,7 @@ import java.util.zip.ZipOutputStream
 
 /** 仅把插件实现作为 D8 program input，宿主和 Framework 留在父加载器。 */
 class UiPluginPackaging : Plugin<Project> {
+    /** 为界面插件注册桌面 JAR 任务。具备 Android 支持的模块还会注册资源、DEX、对齐和签名任务。 */
     override fun apply(project: Project) = with(project) {
         val pluginJar = tasks.named<Jar>("jar")
         tasks.register("bundleDesktop") { dependsOn(pluginJar) }
