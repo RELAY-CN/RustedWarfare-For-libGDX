@@ -23,6 +23,7 @@ private const val SPECTATOR = -3
 private const val AUTO_TEAM = -1
 private val noMapNames = setOf("<No Map>", "<NULL>", "<CHAT ONLY>")
 
+/** 将桌面引擎的网络回调转交宿主队列，向界面提供游戏快照、事件和命令入口。 */
 class DesktopGameClient(private val engine: l, private val view: DesktopGameView, private val host: UiHost) : GameClient, GameSettings, GameContent, AutoCloseable {
     private val listeners = CopyOnWriteArrayList<GameListener>()
     @Volatile private var state = GameSnapshot()
@@ -35,7 +36,9 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
     private var paused = false
     @Volatile private var closed = false
     private val gameContent by lazy { DesktopGameContent(engine) }
+    /** 读取桌面内容服务缓存的地图、存档等内容快照。 */
     override fun content() = gameContent.snapshot
+    /** 在宿主队列处理内容请求，入房期间拒绝执行。场景、存档或回放启动后恢复游戏视图。 */
     override fun request(request: GameContentRequest, completion: (GameContentResult) -> Unit) {
         host.post(Runnable {
             val result = try {
@@ -115,12 +118,16 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
             if (!closed && activeSocket === socket && joinGeneration == generation) action()
         }
     }
+    /** 读取最近一次发布的游戏快照，不触发引擎轮询。 */
     override fun snapshot() = state
+    /** 订阅后续快照和事件，取消订阅时移除此监听器。初始状态可通过 [snapshot] 读取。 */
     override fun subscribe(listener: GameListener): Subscription {
         listeners.add(listener)
         return Subscription { listeners.remove(listener) }
     }
+    /** 在调用线程依次通知已订阅的监听器，跨线程调用方应先投递到宿主队列。 */
     fun emit(event: GameEvent) { listeners.forEach { it.onEvent(event) } }
+    /** 将命令交给宿主队列，入房命令在握手成功、失败、取消或超时后交付结果。 */
     override fun submit(command: GameCommand, completion: (CommandResult) -> Unit) {
         host.post(Runnable {
             if (closed) { completion(CommandResult.Rejected("客户端已关闭")); return@Runnable }
@@ -194,6 +201,7 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
         }
     }
 
+    /** 校验设置并保存旧值，提交和回滚都会同步引擎配置与窗口垂直同步选项。 */
     override fun prepareSettings(values: Map<String, String>): SettingsTransaction {
         val booleanIds = setOf("enableSounds", "renderVsync", "showFps", "mouseSupport", "keyboardSupport")
         values.forEach { (key, value) ->
@@ -380,6 +388,7 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
     }
     // 原版加载菜单背景同样会设置 bG，bH 标记其不属于玩家对局。
     private fun hasGame() = engine.bG && !engine.bH
+    /** 检查入房超时，收到本地玩家分配后才确认入房。仅在快照变化时通知监听器。 */
     fun refresh() {
         val net = engine.bX
         // TCP 建连不代表握手完成；服务器分配本地玩家后才报告成功。
@@ -407,6 +416,7 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
         val next = GameSnapshot(phase, net.y ?: "Player", room, maps, settings, hasGame())
         if (state != next) { state = next; listeners.forEach { it.onSnapshot(next) } }
     }
+    /** 标记客户端已关闭，取消入房、断开连接并刷新状态，最后清空监听器。 */
     override fun close() {
         synchronized(connectionLock) {
             if (closed) return

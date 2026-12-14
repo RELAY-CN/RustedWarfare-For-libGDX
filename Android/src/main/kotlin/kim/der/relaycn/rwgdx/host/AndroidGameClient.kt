@@ -55,8 +55,11 @@ class AndroidGameClient(
         { engine.a(activity, view, false); running = true; paused = false })
 
     init { refresh() }
+    /** 读取最近一次发布的游戏快照，不触发引擎轮询。 */
     override fun snapshot() = state
+    /** 返回安卓内容服务缓存的地图、存档等内容快照。 */
     override fun content() = gameContent.snapshot
+    /** 在宿主队列执行内容请求。即使请求被拒绝，也会尝试刷新内容和游戏快照，再回调结果。 */
     override fun request(request: GameContentRequest, completion: (GameContentResult) -> Unit) {
         host.post(Runnable {
             val result = try {
@@ -75,11 +78,13 @@ class AndroidGameClient(
             finally { completion(result) }
         })
     }
+    /** 订阅后续快照和事件，取消订阅时移除此监听器。初始状态可通过 [snapshot] 读取。 */
     override fun subscribe(listener: GameListener): Subscription {
         listeners.add(listener)
         return Subscription { listeners.remove(listener) }
     }
 
+    /** 在宿主队列处理命令。入房结果等待握手，房主开局时检测到的载图失败会以拒绝结果返回。 */
     override fun submit(command: GameCommand, completion: (CommandResult) -> Unit) {
         host.post(Runnable {
             if (closed) { completion(CommandResult.Rejected("客户端已关闭")); return@Runnable }
@@ -241,6 +246,7 @@ class AndroidGameClient(
         }
     }
 
+    /** 校验设置并保存旧值，返回可提交和回滚的事务，准备阶段不写入设置。 */
     override fun prepareSettings(values: Map<String, String>): SettingsTransaction {
         values.forEach { (key, value) ->
             require(key in settingIds) { "不支持的设置: $key" }
@@ -359,6 +365,7 @@ class AndroidGameClient(
         return null
     }
 
+    /** 检查入房握手、超时和开局载图，发布快照变化、聊天增量及载图错误。 */
     fun refresh() { refreshSnapshot() }
 
     private fun refreshSnapshot(): String? {
@@ -405,6 +412,7 @@ class AndroidGameClient(
         return loadError
     }
 
+    /** 仅首次关闭时取消入房并断开网络，刷新关闭状态后移除监听器。 */
     override fun close() {
         if (closed) return
         closed = true

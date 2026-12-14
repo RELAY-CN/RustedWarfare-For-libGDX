@@ -19,8 +19,10 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     private val expressions = Regex("\\$\\{([^}]+)}")
     private lateinit var interpreter: OriginalGameScripts
     private val scripts = ArrayDeque<String>()
+    /** 菜单需要宿主在界面下方绘制原版背景地图。 */
     override val showsGameBackground = true
 
+    /** 检查桌面平台和原版资源，初始化脚本、翻译及 libRocket 原生界面。 */
     override fun attach(client: GameClient, host: UiHost) {
         check(rocket == null && !closed)
         LibRocketPlugin.requireSupportedPlatform()
@@ -61,23 +63,29 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         }
     }
 
+    /** 仅接受不含目录的 RML 文件名，设置占位页会转到 `settings.rml`。 */
     override fun openDocument(path: String) {
         require(Regex("[A-Za-z0-9_-]+\\.rml").matches(path)) { "Invalid original document: $path" }
         checkNotNull(rocket).setDocument(if (path == "settingsPlaceholder.rml") "settings.rml" else path)
     }
 
+    /** 读取活动文档的元素属性。元素缺失或复选框未勾选时，对应查询返回 `null`。 */
     override fun getAttribute(elementId: String, name: String): String? {
         val target = rocket?.getActiveElementById(elementId) ?: return null
         return when (name) { "checked" -> if (target.checkbox) "true" else null; "value" -> target.value; else -> target.getAttribute(name) }
     }
+    /** 修改活动文档的元素属性，`checked` 只接受 `true` 或 `false`。 */
     override fun setAttribute(elementId: String, name: String, value: String) {
         if (name == "checked") element(elementId).setCheckbox(value.toBooleanStrict())
         else element(elementId).setAttribute(name, value)
     }
+    /** 读取活动文档中元素的内部 RML，元素不存在时返回 `null`。 */
     override fun getInnerRml(elementId: String) = rocket?.getActiveElementById(elementId)?.innerRML
+    /** 替换元素内部的 RML，找不到目标元素时抛出异常。 */
     override fun setInnerRml(elementId: String, rml: String) = element(elementId).setInnerRML(rml)
     private fun element(id: String) = checkNotNull(rocket?.getActiveElementById(id)) { "Original document element missing: $id" }
 
+    /** 将原版界面的事件脚本交给共享解释器执行。 */
     override fun execute(script: String) = interpreter.execute(script)
 
     private fun invoke(name: String, args: List<Any?>): Any? = when (name) {
@@ -107,15 +115,21 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         else interpreter.evaluate(expression)?.toString().orEmpty()
     }
 
+    /** 在文档可用后通知解释器初始化对应页面。 */
     override fun documentLoaded(path: String) = interpreter.documentLoaded(path)
+    /** 按经过的秒数推进原版菜单脚本。 */
     override fun update(deltaSeconds: Float) = interpreter.update(deltaSeconds)
+    /** 记录最新游戏阶段，供菜单渲染和输入分发使用。 */
     override fun onSnapshot(snapshot: GameSnapshot) { state = snapshot }
+    /** 将游戏错误写入 libRocket 日志，忽略其他事件。 */
     override fun onEvent(event: GameEvent) {
         if (event is GameEvent.Error) Gdx.app.error("libRocket", event.message)
     }
+    /** 仅在宽高均为正值时更新原生界面的尺寸。 */
     override fun resize(width: Int, height: Int) {
         if (width > 0 && height > 0) rocket?.setDimensionsWrap(width, height)
     }
+    /** 菜单处于活动状态时绘制一帧，帧后执行排队脚本，超过 100 条时报告事件循环异常。 */
     override fun render(deltaSeconds: Float) {
         if (!closed && !paused && state.phase != GamePhase.PLAYING) {
             rocket?.frame(deltaSeconds)
@@ -123,6 +137,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
             while (scripts.isNotEmpty()) { check(count++ < 100) { "Original UI event loop" }; execute(scripts.removeFirst()) }
         }
     }
+    /** 对局中仅拦截返回键和 Esc 请求暂停。菜单中将键鼠输入及修饰键状态交给原生界面。 */
     override fun input(event: UiInput): Boolean {
         val native = rocket ?: return false
         if (closed || paused) return false
@@ -147,8 +162,11 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         }
         return true
     }
+    /** 暂停菜单输入与绘制，保留当前原生界面。 */
     override fun pause() { paused = true }
+    /** 解除暂停，继续使用原有的原生界面。 */
     override fun resume() { paused = false }
+    /** 停止处理输入和渲染，关闭并解除对原生界面的引用。 */
     override fun close() {
         if (closed) return
         closed = true

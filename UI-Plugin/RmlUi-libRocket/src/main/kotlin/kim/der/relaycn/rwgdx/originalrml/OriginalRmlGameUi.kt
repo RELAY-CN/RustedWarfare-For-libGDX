@@ -26,8 +26,10 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     private val scripts = ArrayDeque<String>()
     private val translations = Properties()
     private lateinit var interpreter: OriginalGameScripts
+    /** 菜单需要宿主在界面下方绘制原版背景地图。 */
     override val showsGameBackground = true
 
+    /** 读取初始游戏快照和本地化资源，建立脚本解释器与原生 RmlUi 上下文。 */
     override fun attach(client: GameClient, host: UiHost) {
         check(renderer == null)
         this.client = client; this.host = host; state = client.snapshot()
@@ -116,10 +118,15 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         interpreter.documentLoaded(next)
     }
 
+    /** 在 `gui/` 下打开相对路径指向的文档，并将原页面记入返回历史。 */
     override fun openDocument(path: String) = open(path)
+    /** 按元素 ID 读取当前原生文档中的指定属性。 */
     override fun getAttribute(elementId: String, name: String) = RmlNative.getAttribute(native, elementId, name)
+    /** 按元素 ID 更新当前原生文档中的指定属性。 */
     override fun setAttribute(elementId: String, name: String, value: String) = RmlNative.setAttribute(native, elementId, name, value)
+    /** 读取元素内部的 RML 标记，找不到元素时返回 `null`。 */
     override fun getInnerRml(elementId: String) = RmlNative.getInnerRml(native, elementId)
+    /** 用给定的 RML 标记替换目标元素的子内容。 */
     override fun setInnerRml(elementId: String, rml: String) = RmlNative.setInnerRml(native, elementId, rml)
 
     private fun drainScripts() {
@@ -134,15 +141,19 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         if (result is CommandResult.Rejected) Gdx.app.error("OriginalRmlUi", result.message)
     }
 
+    /** 保存最新游戏阶段，供渲染和输入分发判断菜单是否可用。 */
     override fun onSnapshot(snapshot: GameSnapshot) { state = snapshot }
+    /** 将游戏错误写入宿主日志，忽略其他事件。 */
     override fun onEvent(event: GameEvent) {
         if (event is GameEvent.Error) Gdx.app.error("OriginalRmlUi", event.message)
     }
+    /** 原生上下文有效且宽高均为正值时，同步渲染器和文档的布局尺寸。 */
     override fun resize(width: Int, height: Int) {
         if (native == 0L || width <= 0 || height <= 0) return
         renderer!!.resize(width, height)
         RmlNative.resize(native, width, height, host.density.coerceAtLeast(1f))
     }
+    /** 菜单可见且上下文可用时更新解释器，在原生绘制前后分别执行排队的脚本。 */
     override fun render(deltaSeconds: Float) {
         if (paused || native == 0L || state.phase == GamePhase.PLAYING) return
         interpreter.update(deltaSeconds)
@@ -152,6 +163,7 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         try { RmlNative.render(native) } finally { target.end() }
         drainScripts()
     }
+    /** 对局中仅拦截返回键和 Esc 请求暂停。菜单中转交键盘、主触点和滚轮事件并处理脚本。 */
     override fun input(event: UiInput): Boolean {
         if (paused || native == 0L) return false
         val back = event is UiInput.KeyDown && (event.keyCode == Input.Keys.ESCAPE || event.keyCode == Input.Keys.BACK)
@@ -169,12 +181,15 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         drainScripts()
         return true
     }
+    /** 暂停菜单绘制和输入，将原生上下文的重建推迟到恢复时。 */
     override fun pause() { paused = true }
+    /** 从暂停恢复时销毁旧上下文，清空待执行脚本并重新加载当前文档。 */
     override fun resume() { if (paused) { destroyContext(); scripts.clear(); createContext(); paused = false } }
     private fun destroyContext() {
         val old = native; native = 0
         try { if (old != 0L) RmlNative.destroy(old) } finally { renderer?.close(); renderer = null }
     }
+    /** 销毁原生上下文和渲染器，清空脚本队列与页面历史。 */
     override fun close() { destroyContext(); scripts.clear(); history.clear() }
     private fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 }

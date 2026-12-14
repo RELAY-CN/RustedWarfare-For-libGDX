@@ -22,6 +22,7 @@ import kim.der.relaycn.rwgdx.plugin.HostResources
 import java.io.File
 import java.util.concurrent.CompletableFuture
 
+/** 在桌面窗口内驱动原版引擎，管理渲染、音频、插件和游戏输入的生命周期。 */
 class DesktopGameApplication : ApplicationAdapter(), UiHost {
     private lateinit var application: Application
     private lateinit var engine: l
@@ -38,14 +39,20 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
     private val gameButtons = mutableSetOf<Int>()
     private var pointerX = 0f
     private var pointerY = 0f
+    /** 当前窗口的 libGDX 布局宽度。 */
     override val width get() = Gdx.graphics.width
+    /** 当前窗口的 libGDX 布局高度。 */
     override val height get() = Gdx.graphics.height
+    /** 桌面界面计算布局缩放时使用的显示密度。 */
     override val density get() = Gdx.graphics.density
+    /** 把任务投递给创建此宿主的应用，排队前和执行前均检查宿主是否已释放。 */
     override fun post(action: Runnable) {
         // Gdx.app 可指向后续宿主，旧连接与输入回调必须留在发起它们的应用。
         if (!disposed) application.postRunnable { if (!disposed) action.run() }
     }
+    /** 请求创建此宿主的桌面应用退出。 */
     override fun requestExit() = application.exit()
+    /** 通过当前应用显示文本输入框，结果投回原应用的渲染队列，取消时传入 `null`。 */
     override fun requestTextInput(title: String, initialText: String, completed: (String?) -> Unit) {
         application.input.getTextInput(object : Input.TextInputListener {
             override fun input(text: String) = post(Runnable { completed(text) })
@@ -53,6 +60,7 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
         }, title, initialText, "")
     }
 
+    /** 绑定当前桌面应用并初始化引擎与插件。初始化失败会先清理已取得的资源，再抛出原异常。 */
     override fun create() {
         application = Gdx.app
         try { initializeHost() } catch (failure: Throwable) {
@@ -153,6 +161,7 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
         if (::client.isInitialized) post(Runnable { client.emit(event) })
         else Gdx.app.log("RustedWarfare", event.toString())
     }
+    /** 按界面需要推进背景地图，刷新客户端后绘制界面，离开对局操作状态时释放游戏输入。 */
     override fun render() {
         if (disposed) return
         val millis = (Gdx.graphics.deltaTime * 1000).toInt().coerceAtLeast(1)
@@ -170,13 +179,17 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
         if (plugins.client.snapshot().phase != GamePhase.PLAYING) releaseGameInput()
         ui.render(Gdx.graphics.deltaTime)
     }
+    /** 引擎就绪且窗口宽高均为正值时，同步渲染尺寸、引擎布局和界面。 */
     override fun resize(width: Int, height: Int) {
         if (!::engine.isInitialized || width <= 0 || height <= 0) return
         renderer.resize(width, height); engine.b(width, height); engine.X()
         if (::ui.isInitialized) ui.resize(width, height)
     }
+    /** 释放已按下的游戏按键和鼠标按钮，并暂停已挂载的界面。 */
     override fun pause() { releaseGameInput(); if (::ui.isInitialized) ui.pause() }
+    /** 通知已挂载的界面恢复，游戏是否暂停由客户端维护。 */
     override fun resume() { if (::ui.isInitialized) ui.resume() }
+    /** 仅首次释放时移除输入处理器，依次关闭界面、插件及加载器、客户端、音频和渲染资源。 */
     override fun dispose() {
         if (disposed) return
         disposed = true

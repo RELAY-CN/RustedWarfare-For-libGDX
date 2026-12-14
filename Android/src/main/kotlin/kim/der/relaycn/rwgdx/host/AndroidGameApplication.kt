@@ -14,6 +14,7 @@ import kim.der.relaycn.rwgdx.plugin.HostResources
 import kim.der.relaycn.rwgdx.ui.DesignedGameUiTheme
 import kim.der.relaycn.rwgdx.ui.GameUiTheme
 
+/** 把当前 Activity 的输入、界面和帧循环接入进程内复用的安卓引擎。 */
 class AndroidGameApplication(
     private val activity: RwGdxActivity,
     private val rendererFactory: () -> AndroidEngineRenderer,
@@ -32,10 +33,14 @@ class AndroidGameApplication(
     private var disposed = false
     private val enginePointers = mutableSetOf<Int>()
     private val engineKeys = mutableSetOf<Int>()
+    /** 当前 libGDX 绘制区域的宽度，供视图和界面布局使用。 */
     override val width get() = Gdx.graphics.width
+    /** 当前 libGDX 绘制区域的高度，供视图和界面布局使用。 */
     override val height get() = Gdx.graphics.height
+    /** 安卓图形后端提供的显示密度，供界面缩放使用。 */
     override val density get() = Gdx.graphics.density
 
+    /** 先加载插件，再取得运行时并挂接视图和输入。加载器初始化失败时交由 Activity 显示错误。 */
     override fun create() {
         try { initializeHost() } catch (failure: Throwable) {
             try { dispose() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
@@ -125,12 +130,14 @@ class AndroidGameApplication(
         return mapOf(GameUiTheme::class.java to theme)
     }
 
+    /** 引擎就绪且宽高均为正值时，同步画布、引擎和已挂载的界面。 */
     override fun resize(width: Int, height: Int) {
         if (!::engine.isInitialized || width <= 0 || height <= 0) return
         renderer.resize(width,height)
         engine.a(width,height)
         if (::ui.isInitialized) ui.resize(width,height)
     }
+    /** 单帧最多推进 0.25 秒。单机暂停时停止模拟，联网暂停时仍同步房间状态。 */
     override fun render() {
         if (suspended || disposed) return
         val delta = Gdx.graphics.deltaTime.coerceIn(0f,0.25f)
@@ -150,23 +157,30 @@ class AndroidGameApplication(
         if (::engine.isInitialized) engineKeys.forEach { engine.b(it, KeyEvent(KeyEvent.ACTION_UP, it)) }
         engineKeys.clear(); enginePointers.clear(); gameView.clearTouches()
     }
+    /** 挂起帧循环，释放引擎按键和触点，并通知视图和界面暂停。 */
     override fun pause() {
         suspended = true; releaseInput(); gameView.onParentPause()
         if (::ui.isInitialized) ui.pause()
     }
+    /** 仅在宿主已挂起且引擎仍有效时恢复渲染器、视图和界面。 */
     override fun resume() {
         if (!::engine.isInitialized || disposed || !suspended) return
         renderer.resume(); gameView.onParentResume(); ui.resume(); suspended = false
     }
+    /** 将界面替换排入渲染队列，切换前释放旧界面期间按下的键和触点。 */
     fun replaceUi(next: GameUi) = post(Runnable { releaseInput(); ui.replace(next) })
+    /** 把任务排入当前 Activity 对应的 libGDX 渲染队列。 */
     override fun post(action: Runnable) = activity.postRunnable(action)
+    /** 显示系统文本输入框，通过渲染队列交付结果，取消时传入 `null`。 */
     override fun requestTextInput(title: String, initialText: String, completed: (String?) -> Unit) {
         Gdx.input.getTextInput(object : Input.TextInputListener {
             override fun input(text: String) = post(Runnable { completed(text) })
             override fun canceled() = post(Runnable { completed(null) })
         },title,initialText,"")
     }
+    /** 在安卓主线程请求结束当前 Activity。 */
     override fun requestExit() { activity.runOnUiThread { activity.finish() } }
+    /** 释放输入、界面、插件和客户端，解除 Activity 与运行时的关联，保留进程内的引擎。 */
     override fun dispose() {
         if (disposed) return
         disposed = true

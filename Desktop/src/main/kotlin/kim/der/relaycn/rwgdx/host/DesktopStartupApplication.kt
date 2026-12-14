@@ -44,6 +44,7 @@ class DesktopStartupApplication : ApplicationAdapter() {
     private var start: TextButton? = null
     private var scroller: ScrollPane? = null
 
+    /** 在当前窗口准备插件选择界面并异步扫描，已有选择通过校验后自动启动游戏。 */
     override fun create() {
         try {
             skin = createSkin()
@@ -213,6 +214,7 @@ class DesktopStartupApplication : ApplicationAdapter() {
         DesktopPluginPicker.scan()
     }
 
+    /** 空闲时按顺序导入插件，遇到失败后仍刷新已安装列表。游戏启动或宿主关闭后忽略请求。 */
     fun importFiles(files: List<File>) {
         if (game != null || disposed || busy) return
         work("正在导入插件…", install = files)
@@ -258,17 +260,21 @@ class DesktopStartupApplication : ApplicationAdapter() {
         game = DesktopGameApplication().also { it.create() }
     }
 
+    /** 游戏启动前绘制选择界面，启动后将每帧渲染交给游戏宿主。 */
     override fun render() {
         game?.let { it.render(); return }
         ScreenUtils.clear(0.035f, 0.065f, 0.095f, 1f)
         stage?.let { it.act(Gdx.graphics.deltaTime.coerceAtMost(0.1f)); it.draw() }
     }
 
+    /** 将窗口新尺寸传给已启动的游戏，并更新仍在使用的选择界面视口。 */
     override fun resize(width: Int, height: Int) {
         game?.resize(width, height)
         stage?.viewport?.update(width, height, true)
     }
+    /** 仅在游戏已启动时将暂停通知转交给游戏宿主。 */
     override fun pause() { game?.pause() }
+    /** 仅在游戏已启动时将恢复通知转交给游戏宿主。 */
     override fun resume() { game?.resume() }
     private fun closePicker() {
         if (Gdx.input.inputProcessor === stage) Gdx.input.inputProcessor = null
@@ -277,6 +283,7 @@ class DesktopStartupApplication : ApplicationAdapter() {
         root = null; status = null; start = null; scroller = null
         focusOrder.clear(); declarations = emptyList()
     }
+    /** 停止接收新的导入任务，并释放已创建的游戏宿主和选择界面。 */
     override fun dispose() {
         if (disposed) return
         disposed = true
