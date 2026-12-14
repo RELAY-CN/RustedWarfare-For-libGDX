@@ -25,9 +25,24 @@ import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
+/**
+ * 在兼容 Java 8 的外层 JAR 中准备运行环境，另启 JVM 运行需要 Java 17 或更高版本的游戏。
+ *
+ * <p>运行包与原生库按外层 JAR 的指纹缓存。内置 Java 独立放在游戏目录，由安装标记决定能否复用。</p>
+ */
 public final class Launcher {
+    /** 引导过程只使用当前进程的环境和外层 JAR。 */
     private Launcher() {}
 
+    /**
+     * 按清单选择系统或内置 Java，持有缓存锁时解包当前平台的运行文件。
+     *
+     * <p>子进程继承标准输入输出。引导程序在正常等待结束后以子进程的退出码终止，
+     * 在提前关闭时请求终止仍在运行的子进程。</p>
+     *
+     * @param args 原样追加到游戏主类之后的命令行参数
+     * @throws Exception 获取引导包、准备运行文件、启动或等待子进程失败
+     */
     public static void main(String[] args) throws Exception {
         boolean windows = System.getProperty("os.name").startsWith("Windows");
         Path jar = Paths.get(Launcher.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toRealPath();
@@ -107,6 +122,14 @@ public final class Launcher {
         System.exit(exit);
     }
 
+    /**
+     * 依次查找当前 JVM、{@code JAVA_HOME} 和 {@code PATH} 中的外部 Java，不探测其版本和架构。
+     *
+     * @param gameDir 用来排除随游戏分发的 JVM 的目录
+     * @param executable 当前平台的 Java 程序名
+     * @return 首个通过路径检查的候选程序
+     * @throws IOException 无法解析路径或找不到合适的候选文件
+     */
     private static Path systemJava(Path gameDir, String executable) throws IOException {
         Path current = Paths.get(System.getProperty("java.home"), "bin", executable);
         if (isExternalJava(current, gameDir)) {
@@ -135,6 +158,14 @@ public final class Launcher {
         throw new IOException("Set JAVA_HOME to a system JDK/JRE 17 or newer for this architecture, or add it to PATH.");
     }
 
+    /**
+     * 按真实路径判断候选程序是否位于已知的游戏 JVM 目录之外。
+     *
+     * @param java 候选 Java 程序路径
+     * @param gameDir 游戏安装目录
+     * @return 仅当候选为普通文件且未落入已知的内置 JVM 目录时返回真
+     * @throws IOException 无法取得文件或目录的真实路径
+     */
     private static boolean isExternalJava(Path java, Path gameDir) throws IOException {
         if (!Files.isRegularFile(java)) {
             return false;
@@ -149,6 +180,15 @@ public final class Launcher {
         return true;
     }
 
+    /**
+     * 在安装锁内复用已就绪的 Java 或重新解压同一版本，保留无法识别的已有安装。
+     *
+     * @param bundle 由调用方持有并关闭的外层 JAR
+     * @param gameDir 存放独立 {@code jvm_17} 目录的游戏目录
+     * @param hash 清单中的 JRE 标识，用于比对安装标记
+     * @return 就绪的 {@code bin/java.exe} 路径
+     * @throws IOException 目录不可用、有其他安装、缺少运行文件或解压失败
+     */
     private static Path installJava(JarFile bundle, Path gameDir, String hash) throws IOException {
         Path root = gameDir.resolve("jvm_17");
         Files.createDirectories(root);
@@ -188,11 +228,26 @@ public final class Launcher {
         return executable;
     }
 
+    /**
+     * 精确比较安装标记中的 ASCII 文本，不去除空白。
+     *
+     * @param marker 安装中或就绪标记
+     * @param hash 清单中的期望值
+     * @return 标记本身为普通文件且内容一致时返回真
+     * @throws IOException 读取标记内容失败
+     */
     private static boolean matches(Path marker, String hash) throws IOException {
         return Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)
                 && hash.equals(new String(Files.readAllBytes(marker), StandardCharsets.US_ASCII));
     }
 
+    /**
+     * 去掉 JRE 归档中的首层目录后写入安装目录，跳过目录项和顶层单文件。
+     *
+     * @param source JRE 的 ZIP 流，由本方法关闭
+     * @param root Java 安装根目录
+     * @throws IOException 条目路径越界或解压、写入失败
+     */
     private static void unzipJre(InputStream source, Path root) throws IOException {
         try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(source))) {
             ZipEntry entry;
@@ -210,6 +265,14 @@ public final class Launcher {
         }
     }
 
+    /**
+     * 以路径分量检查归一化后的条目位置，此处不访问文件系统或解析符号链接。
+     *
+     * @param root 预期的解压根目录
+     * @param name 去掉归档前缀后的条目名
+     * @return 归一化后的目标路径
+     * @throws IOException 目标路径超出根目录
+     */
     private static Path safeResolve(Path root, String name) throws IOException {
         Path target = root.resolve(name).normalize();
         if (!target.startsWith(root.normalize())) {
@@ -218,6 +281,13 @@ public final class Launcher {
         return target;
     }
 
+    /**
+     * 先创建父目录，再打开输出文件并覆盖其内容。
+     *
+     * @param source 归档条目流，父目录准备成功后由本方法接管并关闭
+     * @param target 缓存中的运行包或原生库路径
+     * @throws IOException 创建目录或复制条目失败
+     */
     private static void copy(InputStream source, Path target) throws IOException {
         Files.createDirectories(target.getParent());
         try (InputStream in = source; OutputStream out = Files.newOutputStream(target)) {
@@ -225,6 +295,13 @@ public final class Launcher {
         }
     }
 
+    /**
+     * 从当前位置复制至输入结束，流的关闭由调用方负责，以便继续读取后续 ZIP 条目。
+     *
+     * @param in 输入流或当前 ZIP 条目
+     * @param out 接收数据的输出流
+     * @throws IOException 读写数据失败
+     */
     private static void transfer(InputStream in, OutputStream out) throws IOException {
         byte[] buffer = new byte[65536];
         int count;
@@ -233,6 +310,13 @@ public final class Launcher {
         }
     }
 
+    /**
+     * 计算整个引导包的缓存目录名，包内容变化时使用独立目录。
+     *
+     * @param path 外层 JAR 的文件路径
+     * @return 64 位小写十六进制 SHA-256 摘要
+     * @throws Exception 无法取得摘要算法或读取引导包
+     */
     private static String digest(Path path) throws Exception {
         MessageDigest sha = MessageDigest.getInstance("SHA-256");
         try (InputStream in = Files.newInputStream(path)) {

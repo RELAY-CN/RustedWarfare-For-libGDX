@@ -11,6 +11,14 @@ import android.widget.TextView;
 
 /** 配置只通过明确的 Activity 结果交给游戏，不跨应用读取私有偏好。 */
 public final class PluginConfigurationActivity extends Activity {
+    /**
+     * 从当前插件的应用元数据读取界面标识，并根据是否有调用方展示应用或关闭按钮。
+     *
+     * <p>点击按钮后以 {@code RESULT_OK} 结束，结果只携带 {@code rw.ui}，协议选择由宿主保留。</p>
+     *
+     * @param state 系统交给父类恢复的实例状态，首次创建时可为空
+     * @throws IllegalStateException 无法查询本应用，或已有元数据中缺少非空的界面标识
+     */
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         final String uiId;
