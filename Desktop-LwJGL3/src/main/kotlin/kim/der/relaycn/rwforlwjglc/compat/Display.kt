@@ -72,6 +72,11 @@ object Display {
     private val pacer = FramePacer()
     private var pendingFps = -1
 
+    /**
+     * 首次调用时安装错误回调并初始化 GLFW。
+     *
+     * @throws IllegalStateException GLFW 初始化失败
+     */
     @JvmStatic
     fun initialize() {
         if (initialized) {
@@ -88,12 +93,15 @@ object Display {
         initialized = true
     }
 
+    /** 返回主窗口的 GLFW 句柄，没有窗口时为零。 */
     @JvmStatic
     fun window(): Long = window
 
+    /** 主窗口是否已创建且尚未销毁。 */
     @JvmStatic
     fun isCreated(): Boolean = window != 0L
 
+    /** 读取选定模式。首次查询沿用桌面模式，无显示器时使用 1000 × 733，查询本身不初始化 GLFW。 */
     @JvmStatic
     fun getDisplayMode(): DisplayMode {
         // Main 会提前查询屏幕，不能因此把 GLFW 消息窗口创建在非渲染线程。
@@ -110,6 +118,7 @@ object Display {
         return checkNotNull(mode)
     }
 
+    /** 从 AWT 默认屏幕枚举可用模式，无桌面屏幕时返回空数组。 */
     @JvmStatic
     fun getAvailableDisplayModes(): Array<DisplayMode> = desktopScreen()?.displayModes.orEmpty().map {
         DisplayMode(it.width, it.height, it.bitDepth, it.refreshRate)
@@ -123,6 +132,7 @@ object Display {
         return if (environment.screenDevices.isEmpty()) null else environment.defaultScreenDevice
     }
 
+    /** 保存目标模式。已有窗口时立即调整客户区大小或重新应用全屏模式。 */
     @JvmStatic
     fun setDisplayMode(next: DisplayMode) {
         mode = next
@@ -136,6 +146,14 @@ object Display {
         }
     }
 
+    /**
+     * 在渲染线程创建主窗口、激活 OpenGL 上下文并安装输入回调。
+     *
+     * @param pixel 窗口帧缓冲的格式要求
+     * @param shared 需要共享资源的上下文所属窗口，传 null 表示独立创建
+     * @throws LWJGLException 主窗口已存在、创建失败或窗口初始化失败
+     * @throws IllegalStateException GLFW 初始化失败
+     */
     @JvmStatic
     @JvmOverloads
     @Throws(LWJGLException::class)
@@ -197,6 +215,7 @@ object Display {
         }
     }
 
+    /** 重置 GLFW 窗口提示，按给定像素格式请求 OpenGL 2.1 兼容上下文并关闭自动缩放。 */
     @JvmStatic
     fun hints(pixel: PixelFormat) {
         glfwDefaultWindowHints()
@@ -210,12 +229,18 @@ object Display {
         glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_FALSE)
     }
 
+    /** 将渲染线程从离屏绘制切回主窗口，同时恢复主窗口的 GL 函数表。 */
     @JvmStatic
     fun makeCurrent() {
         glfwMakeContextCurrent(window)
         GL.setCapabilities(capabilities)
     }
 
+    /**
+     * 先回收图形资源、交换缓冲区，再执行本帧登记的限帧等待。
+     *
+     * @param process 是否在等待后处理窗口和键盘事件
+     */
     @JvmStatic
     @JvmOverloads
     fun update(process: Boolean = true) {
@@ -232,33 +257,41 @@ object Display {
         }
     }
 
+    /** 轮询 GLFW 消息并提交本轮未匹配字符的按键。 */
     @JvmStatic
     fun processMessages() {
         glfwPollEvents()
         Keyboard.finishPoll()
     }
 
+    /** 按目标帧率等待。前台传非正值可取消限帧，后台帧率上限为 30。 */
     @JvmStatic
     fun sync(fps: Int) = pacer.sync(if (!isActive()) minOf(if (fps > 0) fps else 30, 30) else fps)
 
     // 游戏循环在 updateAndRender 之后才交换缓冲区，先显示已经画好的这一帧。
+    /** 为下一次 [update] 登记帧率，后一次请求覆盖前一次，-1 取消本次等待。 */
     @JvmStatic
     fun limitAfterSwap(fps: Int) {
         pendingFps = fps
     }
 
+    /** 读取并清除关闭请求，同一次请求只会被读取一次。 */
     @JvmStatic
     fun isCloseRequested(): Boolean = closeRequested.also { closeRequested = false }
 
+    /** 窗口存在且持有输入焦点时返回 true。 */
     @JvmStatic
     fun isActive(): Boolean = window != 0L && focused
 
+    /** 按窗口是否存在且未最小化判断可见性，不检测遮挡。 */
     @JvmStatic
     fun isVisible(): Boolean = window != 0L && !iconified
 
+    /** 返回请求的全屏状态，创建窗口前也可查询。 */
     @JvmStatic
     fun isFullscreen(): Boolean = fullscreen
 
+    /** 切换主显示器全屏和窗口模式。创建前调用时仅记录选择。 */
     @JvmStatic
     fun setFullscreen(value: Boolean) {
         fullscreen = value
@@ -280,9 +313,11 @@ object Display {
         readWindowSize()
     }
 
+    /** 返回客户区逻辑宽度，窗口不存在时取选定模式的宽度。 */
     @JvmStatic
     fun getWidth(): Int = if (window == 0L) getDisplayMode().width else clientWidth
 
+    /** 返回客户区逻辑高度，窗口不存在时取选定模式的高度。 */
     @JvmStatic
     fun getHeight(): Int = if (window == 0L) getDisplayMode().height else clientHeight
 
@@ -296,6 +331,7 @@ object Display {
         }
     }
 
+    /** 保存标题并同步到已创建的窗口。 */
     @JvmStatic
     fun setTitle(value: String) {
         title = value
@@ -304,6 +340,7 @@ object Display {
         }
     }
 
+    /** 设置是否允许用户调整窗口尺寸，创建前后均可调用。 */
     @JvmStatic
     fun setResizable(value: Boolean) {
         resizable = value
@@ -312,6 +349,7 @@ object Display {
         }
     }
 
+    /** 记录垂直同步设置，已有窗口时将当前上下文的交换间隔设为 1 或 0。 */
     @JvmStatic
     fun setVSyncEnabled(value: Boolean) {
         vsync = value
@@ -320,6 +358,11 @@ object Display {
         }
     }
 
+    /**
+     * 仅接受独立窗口模式。
+     *
+     * @throws UnsupportedOperationException 传入非空 AWT 画布时抛出
+     */
     @JvmStatic
     fun setParent(parent: Canvas?) {
         if (parent != null) {
@@ -327,6 +370,11 @@ object Display {
         }
     }
 
+    /**
+     * 按每个缓冲区的剩余字节数推算正方形 RGBA 图标的边长。
+     *
+     * @return 提交给 GLFW 的图标数，窗口不存在时为零
+     */
     @JvmStatic
     fun setIcon(icons: Array<ByteBuffer>): Int {
         if (window == 0L) {
@@ -344,6 +392,7 @@ object Display {
         return icons.size
     }
 
+    /** 在渲染线程释放图形资源、输入回调和主窗口，再关闭音频设备与 GLFW。 */
     @JvmStatic
     fun destroy() {
         pendingFps = -1

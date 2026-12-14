@@ -7,6 +7,7 @@ class FramePacer {
     private var deadline = 0L
     private var previousFps = 0
 
+    /** 等待当前帧的剩余时间。非正帧率重置计时，中断会提前结束等待并保留中断标记。 */
     fun sync(fps: Int) {
         var remaining = delayNanos(fps, System.nanoTime())
         while (remaining > 0) {

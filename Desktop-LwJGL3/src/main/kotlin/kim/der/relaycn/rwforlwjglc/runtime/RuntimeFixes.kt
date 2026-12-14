@@ -12,6 +12,7 @@ import java.lang.reflect.Field
 import java.nio.file.Files
 import java.nio.file.Path
 
+/** 原版桌面补丁调用的运行环境、音频与 libRocket 适配入口。 */
 object RuntimeFixes {
     private var focusedInputId: String? = null
     private val audioFields = object : ClassValue<List<Field>>() {
@@ -21,6 +22,11 @@ object RuntimeFixes {
             }
     }
 
+    /**
+     * 检查 Java 17 下限与可选的平台标识，按 rw.openglLibrary 加载指定的 OpenGL 库。
+     *
+     * @throws IllegalStateException Java 版本过低或目标平台与当前 JVM 不匹配
+     */
     @JvmStatic
     fun initialize() {
         check(Runtime.version().feature() >= 17) { "The game requires Java 17 or newer" }
@@ -42,6 +48,11 @@ object RuntimeFixes {
         )
     }
 
+    /**
+     * 依次关闭音频输出管道、输入管道和解码源。
+     *
+     * @throws UncheckedIOException 关闭出现 I/O 错误，后续 I/O 错误附加在首个异常上
+     */
     @JvmStatic
     fun closeAudioStreams(target: Any) {
         var failure: IOException? = null
@@ -61,6 +72,7 @@ object RuntimeFixes {
         failure?.let { throw UncheckedIOException(it) }
     }
 
+    /** 仅在房间页为聊天输入框容器添加 Unicode 字体样式。 */
     @JvmStatic
     fun prepareChatFont(target: Any) {
         val document = (target as LibRocket).activeDocument ?: return
@@ -70,9 +82,11 @@ object RuntimeFixes {
         }
     }
 
+    /** 仅对拥有焦点的子树继续查询焦点元素，避免遍历其他原生节点。 */
     @JvmStatic
     fun focusedChild(child: Element): Element? = if (child.isFocused) child.topLevelFocusedElement else null
 
+    /** 没有可见菜单或弹窗时省略游戏 UI 绘制，文档更新仍由调用方执行。 */
     @JvmStatic
     fun renderVisibleUi(rocket: LibRocket) {
         // 关掉最后一个文档后仍要 update 以释放原生节点，此时没有可以绘制的菜单或弹窗。
@@ -81,6 +95,7 @@ object RuntimeFixes {
         }
     }
 
+    /** 在 Windows 上优先查询顶层弹窗的编辑焦点，将输入框左下角换算为客户区候选窗位置。 */
     @JvmStatic
     fun updateIme(target: Any) {
         if (Platform.get() != Platform.WINDOWS) {

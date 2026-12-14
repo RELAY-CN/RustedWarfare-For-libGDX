@@ -41,6 +41,7 @@ object TextureResources {
         owners[owner] = allocation
     }
 
+    /** 登记 Slick 纹理当前的 GL 名称，名称变化时将旧名称排入回收队列。 */
     @JvmStatic
     fun track(target: Any) = register(target, Kind.TEXTURE, (target as TextureImpl).textureID.toLong())
 
@@ -51,14 +52,17 @@ object TextureResources {
         require = 1, allow = 1)
     fun trackFramebuffer(@This target: Any, @FieldValue("FBO") id: Int) =
         register(target, Kind.FRAMEBUFFER, id.toLong())
+    /** 将离屏窗口句柄的生命周期与所属对象关联，零句柄不登记。 */
     fun trackWindow(target: Any, handle: Long) = register(target, Kind.WINDOW, handle)
 
+    /** 移除所属对象的登记并排队回收，重复调用不会再次入队。 */
     @JvmStatic
     @Synchronized
     fun retire(target: Any) {
         owners.remove(target)?.enqueue()
     }
 
+    /** 在渲染线程将已登记纹理排队回收，立即解除其最近绑定并清理指定缓存。重复释放不会清除新缓存。 */
     @JvmStatic
     @Synchronized
     fun release(target: Any, cacheName: String?) {
@@ -82,6 +86,7 @@ object TextureResources {
         allocation.clear()
     }
 
+    /** 在有效 GL 上下文中销毁本轮已入队且仍登记为存活的资源。 */
     @JvmStatic
     @Synchronized
     fun drain() {
@@ -93,6 +98,7 @@ object TextureResources {
         }
     }
 
+    /** 主上下文销毁前释放全部在册资源，包含弱键已消失但尚未入队的句柄。 */
     @JvmStatic
     @Synchronized
     fun shutdown() {

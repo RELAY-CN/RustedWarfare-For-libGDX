@@ -53,12 +53,14 @@ object Keyboard {
         }
     }
 
+    /** 为窗口分别安装 GLFW 物理按键和 Unicode 字符回调。 */
     @JvmStatic
     fun attach(window: Long) {
         glfwSetKeyCallback(window) { _, key, _, action, _ -> acceptKey(key, action) }
         glfwSetCharCallback(window) { _, codepoint -> acceptCodepoint(codepoint) }
     }
 
+    /** 将 GLFW 按键映射到旧扫描码，暂存到下一次回调以便合并文本。组字时只接收已按下键的释放。 */
     @JvmStatic
     fun acceptKey(key: Int, action: Int) {
         flushPending()
@@ -85,6 +87,7 @@ object Keyboard {
         pending = Event(legacy, character, action != GLFW_RELEASE)
     }
 
+    /** 将单个 UTF-16 单元与待处理的按下事件合并，其余文本按单元生成键码为零的按下和释放事件。忽略无效码点和控制字符。 */
     @JvmStatic
     fun acceptCodepoint(codepoint: Int) {
         if (!Character.isValidCodePoint(codepoint) || Character.isISOControl(codepoint)) {
@@ -104,6 +107,7 @@ object Keyboard {
         }
     }
 
+    /** 把本轮未匹配文本的按键加入事件队列。 */
     @JvmStatic
     fun finishPoll() = flushPending()
     private fun flushPending() {
@@ -111,35 +115,44 @@ object Keyboard {
         pending = null
     }
 
+    /** 取出最早的事件。仅在返回 true 后才能读取当前事件的属性。 */
     @JvmStatic
     fun next(): Boolean {
         current = events.poll()
         return current != null
     }
 
+    /** 当前事件的旧版扫描码，独立文本事件为零。 */
     @JvmStatic
     fun getEventKey(): Int = checkNotNull(current).key
 
+    /** 当前事件携带的 UTF-16 单元，无对应字符时为 NUL。 */
     @JvmStatic
     fun getEventCharacter(): Char = checkNotNull(current).character
 
+    /** 当前事件是按下或重复时为 true，释放时为 false。 */
     @JvmStatic
     fun getEventKeyState(): Boolean = checkNotNull(current).down
 
+    /** 按旧扫描码查询即时按下状态，越界返回 false。 */
     @JvmStatic
     fun isKeyDown(key: Int): Boolean = key in down.indices && down[key]
 
+    /** 返回旧扫描码对应的 GLFW 键名，未映射时为 null。 */
     @JvmStatic
     fun getKeyName(key: Int): String? = names.getOrNull(key)
 
+    /** 控制是否接收 GLFW 的物理键重复事件，字符回调单独处理。 */
     @JvmStatic
     fun enableRepeatEvents(enabled: Boolean) {
         repeat = enabled
     }
 
+    /** 是否已启用物理键重复事件。 */
     @JvmStatic
     fun areRepeatEventsEnabled(): Boolean = repeat
 
+    /** 同步输入法组字状态，开始组字前先提交此前暂存的按键。 */
     @JvmStatic
     fun setComposing(value: Boolean) {
         composing = value
@@ -148,6 +161,7 @@ object Keyboard {
         }
     }
 
+    /** 为仍按下的键补发释放事件并退出组字状态，供失焦或窗口销毁时调用。 */
     @JvmStatic
     fun releaseAll() {
         flushPending()

@@ -10,6 +10,7 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.HexFormat
 
+/** 为原版设置页提供控件属性更新和首次打开时的延迟加载。 */
 object SettingsMenu {
     private const val PLACEHOLDER = "settingsPlaceholder.rml"
     private const val SETTINGS = "settings.rml"
@@ -18,6 +19,7 @@ object SettingsMenu {
     private const val PLACEHOLDER_HASH = "d0957b4a2bbbabdb3edd0f2ebe1fa2852de44b51cd33ba001f56b816227e62c3"
     private const val SETTINGS_HASH = "073e29b96b8d0549a0eb2cad73e70a4521d68033b454d57b6299c401bbf07e4f"
 
+    /** 跳过不改变值的属性写入，带 onchange 的控件始终写入以保留回调。 */
     @JvmStatic
     fun setChecked(input: Element, attribute: String, value: String?) {
         // 写 checked 会让 Rocket 重新计算控件样式。滑块的 value 仍由原版写入并触发 onchange。
@@ -26,6 +28,12 @@ object SettingsMenu {
         }
     }
 
+    /**
+     * 仅在主菜单、占位页和设置页均匹配原版且未传元数据时尝试延后打开设置。
+     * 若用户已离开主菜单，排队的任务不再切页。
+     *
+     * @return 延后打开时返回 null，其他情况返回原版页面加载结果
+     */
     @JvmStatic
     fun open(rocket: LibRocket, path: String?, metadata: HashMap<*, *>?): ElementDocument? {
         val menu = rocket.activeDocument
