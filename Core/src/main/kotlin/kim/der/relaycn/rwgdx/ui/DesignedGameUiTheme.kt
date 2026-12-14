@@ -19,15 +19,20 @@ abstract class DesignedGameUiTheme(
     private val text: String,
     private val radius: Int,
 ) : GameUiTheme {
+    /** 主页和子页共享 1100 个舞台单位的内容宽度上限。 */
     override fun contentWidth(home: Boolean) = 1100f
+    /** 主页标题高 76 个舞台单位，子页为 56。 */
     override fun headingHeight(home: Boolean) = if (home) 76f else 56f
+    /** 将皮肤中的单像素图以主题画布色着色。 */
     override fun background(skin: Skin) = skin.newDrawable("pixel", Color.valueOf(canvas))
+    /** 创建左对齐且可换行的标题，主页使用较大的文字缩放比例。 */
     override fun heading(title: String, home: Boolean, skin: Skin) = Label(title, skin).apply {
         setFontScale(if (home) 1.65f else 1.3f)
         setAlignment(Align.left)
         setWrap(true)
     }
 
+    /** 向皮肤登记圆角纹理，并为标签、按钮及其交互状态应用主题颜色。 */
     override fun configure(skin: Skin) {
         val size = radius * 2 + 3
         val pixels = Pixmap(size, size, Pixmap.Format.RGBA8888)

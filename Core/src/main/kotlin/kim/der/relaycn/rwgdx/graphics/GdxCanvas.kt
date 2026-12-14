@@ -214,6 +214,7 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
         fonts.values.forEach { it.dispose() }; fonts.clear(); generator?.dispose(); generator = null
         closed = true
     }
+    /** 协调当前活动画布的批次切换，提供跨平台着色器编译入口。 */
     companion object {
         private var active: GdxCanvas? = null
         internal fun flushActive() { active?.flush() }

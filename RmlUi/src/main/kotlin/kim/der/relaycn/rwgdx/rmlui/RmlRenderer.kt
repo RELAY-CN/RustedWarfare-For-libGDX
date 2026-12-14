@@ -62,6 +62,7 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         white = generateTexture(byteArrayOf(-1, -1, -1, -1), 1, 1)
     }
 
+    /** 按正的逻辑宽高重建左上角为原点的正交投影。 */
     fun resize(width: Int, height: Int) {
         require(width > 0 && height > 0)
         this.width = width; this.height = height
@@ -75,6 +76,7 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         return IntArray(count) { buffer.get(it) }
     }
 
+    /** 保存宿主的视口、裁剪、混合、纹理与程序状态，初始化预乘 Alpha 绘制。须与 [end] 配对且不嵌套。 */
     fun begin() {
         check(!closed)
         oldViewport = ints(GL20.GL_VIEWPORT, 4)
@@ -97,6 +99,7 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         transform.idt()
     }
 
+    /** 恢复 [begin] 保存的宿主绘图状态，原生渲染抛出异常时也应调用。 */
     fun end() {
         val flags = intArrayOf(GL20.GL_BLEND, GL20.GL_DEPTH_TEST, GL20.GL_CULL_FACE, GL20.GL_SCISSOR_TEST)
         flags.forEachIndexed { i, flag -> if (oldEnabled[i]) Gdx.gl.glEnable(flag) else Gdx.gl.glDisable(flag) }
@@ -108,6 +111,11 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         Gdx.gl.glUseProgram(oldProgram)
     }
 
+    /**
+     * 按完整三角形拆分网格并为每批重排索引，返回该组网格的句柄。
+     *
+     * @throws IllegalArgumentException 顶点或三角形数据不完整、含非有限值或索引越界
+     */
     override fun compileGeometry(vertices: FloatArray, indices: IntArray): Long {
         check(!closed)
         require(vertices.size % 8 == 0 && indices.size % 3 == 0) { "RmlUi geometry must contain 8-float vertices and triangles" }
@@ -154,6 +162,7 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         return id
     }
 
+    /** 在当前变换下平移并绘制全部网格。纹理句柄为零时使用白色像素保留顶点颜色。 */
     override fun renderGeometry(handle: Long, x: Float, y: Float, texture: Long) {
         val meshes = checkNotNull(geometry[handle]) { "Unknown RmlUi geometry $handle" }
         val image = checkNotNull(images[if (texture == 0L) white else texture]) { "Unknown RmlUi texture $texture" }
@@ -166,10 +175,12 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         meshes.forEach { it.render(shader, GL20.GL_TRIANGLES) }
     }
 
+    /** 移除句柄并释放对应的全部网格，未知或已释放的句柄会触发异常。 */
     override fun releaseGeometry(handle: Long) {
         checkNotNull(geometry.remove(handle)) { "Unknown RmlUi geometry $handle" }.forEach { it.dispose() }
     }
 
+    /** 直接上传预乘 RGBA 像素，要求正宽高且每像素恰好四字节。 */
     override fun generateTexture(rgba: ByteArray, width: Int, height: Int): Long {
         require(width > 0 && height > 0 && width.toLong() * height * 4 == rgba.size.toLong()) { "Invalid RmlUi RGBA texture: ${width}x$height/${rgba.size}" }
         val pixels = Pixmap(width, height, Pixmap.Format.RGBA8888)
@@ -189,6 +200,7 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         } catch (failure: Throwable) { pixels.dispose(); throw failure }
     }
 
+    /** 解码资源并按 Alpha 预乘颜色，依次返回纹理句柄、像素宽度和高度。 */
     override fun loadTexture(path: String): LongArray {
         val bytes = readFile(path)
         val pixels = try { Pixmap(bytes, 0, bytes.size) } catch (failure: Exception) {
@@ -207,17 +219,20 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         return longArrayOf(store(pixels), w.toLong(), h.toLong())
     }
 
+    /** 移除纹理句柄并释放 GPU 纹理和原始像素，重复释放会触发异常。 */
     override fun releaseTexture(handle: Long) {
         val image = checkNotNull(images.remove(handle)) { "Unknown RmlUi texture $handle" }
         try { image.texture.dispose() } finally { image.pixels.dispose() }
     }
 
+    /** 切换 GL 裁剪测试，开启时立即应用已保存的矩形。 */
     override fun enableScissor(enabled: Boolean) {
         scissor = enabled
         if (enabled) { Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST); applyScissor() }
         else Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST)
     }
 
+    /** 保存逻辑裁剪矩形。开启裁剪时换算到背缓冲像素，向外取整并限制在缓冲区内。 */
     override fun setScissor(x: Int, y: Int, width: Int, height: Int) {
         scissorRect = intArrayOf(x, y, width.coerceAtLeast(0), height.coerceAtLeast(0))
         if (scissor) applyScissor()
@@ -233,6 +248,7 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         Gdx.gl.glScissor(left, Gdx.graphics.backBufferHeight - bottom, right - left, bottom - top)
     }
 
+    /** 复制按列存放的 16 个有限值，传 null 时恢复单位矩阵。 */
     override fun setTransform(matrix: FloatArray?) {
         if (matrix == null) transform.idt() else {
             require(matrix.size == 16 && matrix.all { it.isFinite() }) { "Invalid RmlUi transform" }
@@ -240,6 +256,7 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         }
     }
 
+    /** 优先使用注入的资源读取器。默认读取 libGDX 内部文件，拒绝空路径、绝对路径和上级目录。 */
     override fun readFile(path: String): ByteArray {
         resourceReader?.let { return it(path) }
         val normalized = path.replace('\\', '/').removePrefix("./")
@@ -251,12 +268,16 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         }
     }
 
+    /** 同步转交动作标识，调用方负责推迟可能重入 JNI 的处理。 */
     override fun onAction(id: String) = action(id)
+    /** 将级别不大于 1 的消息记为错误，其他消息写入普通应用日志。 */
     override fun log(level: Int, message: String) {
         if (level <= 1) Gdx.app.error("RmlUi", message) else Gdx.app.log("RmlUi", message)
     }
+    /** 通过 libGDX 输入接口请求切换屏幕键盘。 */
     override fun keyboard(visible: Boolean) { Gdx.input.setOnscreenKeyboardVisible(visible) }
 
+    /** 释放仍持有的网格、纹理、像素与着色器。重复调用直接返回。 */
     override fun close() {
         if (closed) return
         closed = true

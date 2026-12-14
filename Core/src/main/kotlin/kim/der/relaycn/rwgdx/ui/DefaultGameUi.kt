@@ -26,6 +26,7 @@ class DefaultGameUi(
     private val theme: GameUiTheme,
     private val layout: GameUiLayout,
 ) : GameUi {
+    /** 由主题决定菜单是否显示游戏背景。 */
     override val showsGameBackground get() = theme.showsGameBackground
     private enum class Page { HOME, SINGLE, HOST, JOIN, ROOM, MAPS, SETTINGS, PAUSE, CONNECTING, CONTENT, CLOSED }
 
@@ -73,6 +74,11 @@ class DefaultGameUi(
     private val canStartRoom get() = lobby?.let { it.canStart && (!it.localIsHost || roomOptions == it.options) } == true
     private val canReturnToRoom get() = state.phase == GamePhase.PAUSED && state.room?.localIsHost == true
 
+    /**
+     * 读取初始游戏与内容快照，建立皮肤、舞台和当前阶段的页面。
+     *
+     * @throws IllegalStateException 已附着舞台或界面已关闭
+     */
     override fun attach(client: GameClient, host: UiHost) {
         check(stage == null && !closed) { "UI cannot be attached twice" }
         this.client = client
@@ -132,6 +138,7 @@ class DefaultGameUi(
         return result
     }
 
+    /** 同步导航和房间选项，在游戏阶段变化时撤销指针焦点并切换页面。 */
     override fun onSnapshot(snapshot: GameSnapshot) {
         if (closed) return
         val nextContent = (client as? GameContent)?.content() ?: GameContentSnapshot()
@@ -153,6 +160,7 @@ class DefaultGameUi(
         dirty = true
     }
 
+    /** 更新提示、错误或加载进度，聊天记录仅保留最近 12 条。 */
     override fun onEvent(event: GameEvent) {
         if (closed) return
         when (event) {
@@ -169,11 +177,13 @@ class DefaultGameUi(
         dirty = true
     }
 
+    /** 按有效的窗口宽高更新舞台视口，并标记页面需要重新布局。 */
     override fun resize(width: Int, height: Int) {
         if (width > 0 && height > 0) stage?.viewport?.update(width, height, true)
         dirty = true
     }
 
+    /** 必要时重建菜单并绘制舞台，单帧动画最多推进 0.1 秒。对局中、挂起或关闭后跳过。 */
     override fun render(deltaSeconds: Float) {
         if (closed || suspended || state.phase == GamePhase.PLAYING) return
         if (dirty) rebuild()
@@ -740,6 +750,7 @@ class DefaultGameUi(
         }) }
     }
 
+    /** 菜单接管导航和舞台输入，对局中仅拦截返回与 Escape 键。挂起或关闭后返回 false。 */
     override fun input(event: UiInput): Boolean {
         if (closed || suspended) return false
         val back = when (event) {
@@ -807,8 +818,11 @@ class DefaultGameUi(
     }
 
     private fun cancelPointers() { stage?.cancelTouchFocus(); pressedPointers.clear() }
+    /** 挂起界面并取消现有触摸焦点，避免恢复后触发旧点击。 */
     override fun pause() { suspended = true; cancelPointers() }
+    /** 恢复界面处理并请求重建当前页面。 */
     override fun resume() { suspended = false; dirty = true }
+    /** 按顺序释放舞台、皮肤和字体生成器，重复关闭无效。 */
     override fun close() {
         if (closed) return
         closed = true
