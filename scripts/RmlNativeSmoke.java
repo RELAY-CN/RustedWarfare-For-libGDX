@@ -20,6 +20,18 @@ class RmlNativeSmoke {
     }
 
     private static void verify(ClassLoader loader) throws Exception {
+        // 七个平台共用这两份文档，合包前就定位漏包或检出时引入的 CRLF。
+        for (String path : java.util.List.of("rw-mobile/menu.rml", "rw-mobile/menu.rcss")) {
+            try (var resource = loader.getResourceAsStream(path)) {
+                if (resource == null) {
+                    throw new AssertionError("Missing RmlUi resource: " + path);
+                }
+                String text = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+                if (text.isBlank() || text.contains("\r")) {
+                    throw new AssertionError("Expected non-empty RmlUi text with LF line endings: " + path);
+                }
+            }
+        }
         Path font = java.util.stream.Stream.of(System.getProperty("rw.smoke.font", ""),
             "C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf")
