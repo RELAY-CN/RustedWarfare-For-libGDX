@@ -87,17 +87,10 @@ class UiPluginPackaging : Plugin<Project> {
             }
         }
         val nativeLibraries = if (name == "RmlUi-libRocket") registerRmlUiAndroidLibraries() else emptyMap()
-        // 原版 Android 不含 RML 界面；RmlUi 插件 APK 携带桌面原版 gui，宿主资源缺失时由插件类加载器读取。
-        val originalGui = if (name == "RmlUi-libRocket") providers.gradleProperty("originalGuiDir")
-            .orElse(providers.gradleProperty("originalDir").map { "$it/assets/gui" }).map { File(it) } else null
         val unsigned = layout.buildDirectory.file("plugin/unsigned.apk")
         tasks.register("assembleUnsigned") {
             dependsOn(dexPlugin, linkResources)
             inputs.files(pluginJar.flatMap { it.archiveFile }, dex, resources, nativeLibraries.values)
-            originalGui?.let { gui ->
-                inputs.property("originalGui", gui.map { it.absolutePath }.orElse(""))
-                gui.orNull?.let { inputs.dir(it) }
-            }
             outputs.file(unsigned)
             doLast {
                 ZipOutputStream(unsigned.get().asFile.outputStream()).use { out ->
@@ -121,13 +114,6 @@ class UiPluginPackaging : Plugin<Project> {
                         entries.forEach { add(it.name, zip.getInputStream(it).use { stream -> stream.readBytes() }) }
                     }
                     nativeLibraries.forEach { (abi, libraries) -> libraries.files.forEach { add("lib/$abi/${it.name}", it.readBytes()) } }
-                    originalGui?.let { gui ->
-                        val directory = gui.orNull ?: error("RmlUi Android 插件需要原版桌面 gui：传入 -PoriginalGuiDir=<Rusted Warfare/assets/gui>")
-                        check(File(directory, "mainMenu.rml").isFile) { "原版 gui 目录缺少 mainMenu.rml: $directory" }
-                        directory.walkTopDown().filter { it.isFile }.sortedBy { it.invariantSeparatorsPath }.forEach {
-                            add("rw-original/gui/" + it.relativeTo(directory).invariantSeparatorsPath, it.readBytes())
-                        }
-                    }
                 }
             }
         }

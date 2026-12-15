@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.VertexAttribute
 import com.badlogic.gdx.graphics.VertexAttributes.Usage
 import com.badlogic.gdx.graphics.glutils.PixmapTextureData
 import com.badlogic.gdx.graphics.glutils.ShaderProgram
+import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.utils.BufferUtils
 import kotlin.math.ceil
@@ -189,11 +190,11 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
         return store(pixels)
     }
 
-    private fun store(pixels: Pixmap): Long {
+    private fun store(pixels: Pixmap, wrap: Texture.TextureWrap = Texture.TextureWrap.ClampToEdge): Long {
         try {
             val texture = Texture(PixmapTextureData(pixels, Pixmap.Format.RGBA8888, false, false, true))
             texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
-            texture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge)
+            texture.setWrap(wrap, wrap)
             val id = sequence++
             images[id] = Image(pixels, texture)
             return id
@@ -216,7 +217,10 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
             pixels.drawPixel(x, y, (r shl 24) or (g shl 16) or (b shl 8) or a)
         }
         val w = pixels.width; val h = pixels.height
-        return longArrayOf(store(pixels), w.toLong(), h.toLong())
+        // RmlUi 用超出 0..1 的 UV 平铺背景。GLES 2 只保证宽高均为二次幂的图片可重复采样。
+        val wrap = if (MathUtils.isPowerOfTwo(w) && MathUtils.isPowerOfTwo(h)) Texture.TextureWrap.Repeat
+            else Texture.TextureWrap.ClampToEdge
+        return longArrayOf(store(pixels, wrap), w.toLong(), h.toLong())
     }
 
     /** 移除纹理句柄并释放 GPU 纹理和原始像素，重复释放会触发异常。 */

@@ -1,0 +1,62 @@
+body {
+    width: 100%; height: 100%;
+    font-family: Droid Sans Fallback; font-size: 16dp;
+    color: white; text-align: center; font-effect: shadow(1dp 1dp #000c);
+}
+div { display: block; }
+#page, .screen { width: 100%; height: 100%; }
+.scroll { overflow-y: auto; overflow-x: hidden; }
+scrollbarvertical { width: 5dp; }
+scrollbarvertical sliderbar { background-color: #ffffff88; border-radius: 2dp; min-height: 24dp; }
+.version { position: absolute; top: 3dp; right: 6dp; font-size: 14dp; color: #fffc; }
+.logo { width: 362dp; max-width: 88vw; display: block; margin: 5vh auto 9dp auto; }
+.button {
+    display: inline-block; min-width: 84dp; padding: 0 18dp; margin: 3dp 4dp;
+    box-sizing: border-box; line-height: 48dp; font-weight: bold;
+    decorator: image(drawable/btn_black.png);
+}
+.button:active { decorator: image(drawable/btn_orange.png); }
+.primary { line-height: 56dp; min-width: 120dp; }
+.secondary { margin-top: 8dp; }
+.heading { height: 52dp; line-height: 52dp; font-size: 32dp; }
+.back { position: absolute; left: 0; top: 0; width: 48dp; height: 48dp; }
+.back img { display: block; width: 22dp; height: 22dp; margin: 10dp auto; }
+.back:active { background-color: #fff4; }
+.list { position: absolute; top: 52dp; bottom: 0; left: 0; right: 0; }
+.row {
+    display: block; border-left: 23dp #25252a; border-right: 23dp #25252a;
+    line-height: 53dp; margin: 4dp 0 11dp 0; font-size: 15dp; font-weight: bold;
+    background-color: #31a93855; decorator: vertical-gradient(#dafed066 #54f85444);
+}
+.row:active, .tile:active, .option:active { background-color: #e28519df; }
+.choices { height: 48dp; }
+.choice { display: inline-block; padding: 0 17dp; line-height: 46dp; background-color: #ffffff45; }
+.choice:active { background-color: #ffffff77; }
+.maps { top: 100dp; }
+.tile { display: inline-block; width: 31%; vertical-align: top; margin: 0 1% 16dp 1%; }
+.card { background-color: #0003; padding: 7dp; margin: auto; max-width: 240dp; }
+.thumb { display: block; margin: 0 auto 6dp auto; width: 144dp; max-width: 26vw; }
+.caption { font-size: 16dp; font-weight: bold; word-break: break-word; }
+.sheet { background-color: #111a; }
+.note { background-color: #101618bf; padding: 12dp; margin: 6dp auto; width: 80%; word-break: break-word; }
+.guide { width: 100%; height: 100%; background-color: #111; }
+.metal { background-color: #454545; decorator: image(drawable/metal.png repeat); }
+.settings { text-align: left; margin-left: 12dp; }
+.section { width: 220dp; padding: 5dp 0 5dp 38dp; background-color: #555; color: #86ff67; margin: 8dp 0; }
+.option { padding: 10dp 12dp; min-height: 24dp; line-height: 24dp; }
+.check { display: inline-block; width: 18dp; height: 18dp; border: 2dp #ddd; vertical-align: middle; margin-right: 8dp; }
+.on { background-color: #89ded5; border-color: #89ded5; color: #123; text-align: center; line-height: 17dp; font-effect: none; }
+.value { color: #9cf8ec; }
+.range { display: block; width: 88%; max-width: 540dp; height: 34dp; }
+.range slidertrack { height: 4dp; margin-top: 14dp; background-color: #fff5; }
+.range sliderprogress { height: 4dp; background-color: #80cbc4; }
+.range sliderbar { width: 17dp; height: 17dp; margin-top: 8dp; border-radius: 9dp; background-color: #80cbc4; }
+.save { position: absolute; right: 5dp; top: 0; line-height: 46dp; color: #a4fff5; padding: 0 16dp; }
+#message { position: absolute; left: 6%; right: 6%; bottom: 12dp; }
+.message { padding: 14dp; background-color: #202324f5; word-break: break-word; }
+@media (max-height: 460dp) {
+    .logo { width: 218dp; margin-top: 2dp; margin-bottom: 2dp; }
+    .button { line-height: 44dp; margin-top: 2dp; margin-bottom: 2dp; }
+    .secondary { margin-top: 0; }
+    .row { line-height: 46dp; margin-top: 2dp; margin-bottom: 5dp; }
+}

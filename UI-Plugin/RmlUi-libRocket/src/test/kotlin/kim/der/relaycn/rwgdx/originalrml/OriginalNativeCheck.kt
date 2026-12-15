@@ -3,6 +3,7 @@ package kim.der.relaycn.rwgdx.originalrml
 import com.badlogic.gdx.Input
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
+import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.rmlui.RmlCallbacks
 import kim.der.relaycn.rwgdx.rmlui.RmlNative
 import java.io.File
@@ -176,6 +177,144 @@ object OriginalNativeCheck {
             check(dom.getAttribute("refreshButton", "disabled") != null)
             check(errors.isEmpty()) { errors.size }
             println("PASS: original RmlUi documents, ${maps.size} campaign maps, thumbnails, mods, checkbox input, key bindings and lobby")
+        } finally { RmlNative.destroy(handle) }
+
+        // 同一 JNI 在独立的移动文档上做命中测试，确保不读取桌面 gui。
+        val gameMaps = maps.map { GameMap("maps/normal/${it.name}", it.nameWithoutExtension) }
+        var rejectSettings = false
+        val mobile = object : GameClient by client, GameContent by client {
+            override fun snapshot() = client.snapshot().copy(maps = gameMaps +
+                GameMap("maps/menu_background/test.tmx", "背景不能选中"),
+                settings = client.snapshot().settings + GameSetting("musicVolume", "音量", "0.5", SettingKind.NUMBER))
+            override fun submit(command: GameCommand, completion: (CommandResult) -> Unit) {
+                commands += command
+                completion(if (rejectSettings && command is GameCommand.ApplySettings)
+                    CommandResult.Rejected("未能保存") else CommandResult.Success)
+            }
+        }
+        val posted = ArrayDeque<Runnable>()
+        var inputResult: ((String?) -> Unit)? = null
+        val touchHost = object : UiHost by host {
+            override fun post(action: Runnable) { posted.addLast(action) }
+            override fun requestTextInput(title: String, initialText: String, completed: (String?) -> Unit) {
+                inputResult = completed
+            }
+        }
+        val menu = AndroidMenu(mobile, touchHost, translations)
+        val assets = object : UiAssets {
+            override fun image(name: String): ByteArray {
+                val file = if (name == "btn_black" || name == "btn_orange") "$name.9.png" else "$name.png"
+                return File(root, "res/drawable/$file").readBytes()
+            }
+        }
+        val thumbnailY = mutableMapOf<String, Float>()
+        val touchCallbacks = object : RmlCallbacks by callbacks {
+            override fun readFile(path: String) = mobileResource(path, assets) { File(root, "assets/$it").readBytes() }
+            override fun loadTexture(path: String): LongArray {
+                val image = ImageIO.read(readFile(path).inputStream())
+                images[callbacks.id] = path
+                return longArrayOf(callbacks.id++, image.width.toLong(), image.height.toLong())
+            }
+            override fun onAction(id: String) = menu.enqueue(id)
+            override fun renderGeometry(handle: Long, x: Float, y: Float, texture: Long) {
+                callbacks.renderGeometry(handle, x, y, texture)
+                val path = images[texture] ?: return
+                if (path.endsWith("_map.png")) thumbnailY[path] = y + geometry.getValue(handle)[1]
+            }
+        }
+        fun draw() {
+            while (posted.isNotEmpty()) posted.removeFirst().run()
+            repeat(2) { menu.update(); RmlNative.render(handle) }
+        }
+        fun drag(x: Int, y: Int, toX: Int, toY: Int) {
+            menu.input(UiInput.PointerDown(x, y, 0, 0))
+            menu.input(UiInput.PointerDrag(toX, toY, 0))
+            menu.input(UiInput.PointerUp(toX, toY, 0, 0))
+            draw()
+        }
+        fun tap(x: Int, y: Int) {
+            menu.input(UiInput.PointerDown(x, y, 0, 0))
+            menu.input(UiInput.PointerUp(x, y, 0, 0))
+            draw()
+        }
+        drawn.clear()
+        commands.clear()
+        handle = RmlNative.create(touchCallbacks, File(root, "font/DroidSansFallback.ttf").readBytes(), 800, 600, 1f)
+        try {
+            menu.bind(handle)
+            draw()
+            check(drawn.any { it.endsWith("title.png") })
+            tap(400, 190)
+            check(menu.page == GamePage.SINGLE_PLAYER) { menu.page }
+            tap(400, 80)
+            check(menu.page == GamePage.CAMPAIGN)
+            val markup = dom.getInnerRml("page").orEmpty()
+            check("背景不能选中" !in markup && gameMaps.all { it.title in markup })
+            check(thumbnailY.values.count { it in 100f..500f } >= 6) { "选图首屏应至少有两行三列 $thumbnailY" }
+            drag(135, 270, 135, 145)
+            check(commands.isEmpty()) { "拖动误触地图 $commands" }
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
+            check(menu.page == GamePage.SINGLE_PLAYER)
+            tap(400, 80)
+            tap(135, 145)
+            check(commands.single() == GameCommand.StartSinglePlayer(gameMaps.first().id, 0)) { commands }
+            menu.snapshot(mobile.snapshot().copy(phase = GamePhase.PLAYING))
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            check(commands.last() == GameCommand.PauseGame)
+            menu.snapshot(mobile.snapshot().copy(phase = GamePhase.PAUSED, canResume = true))
+            draw()
+            check(menu.page == GamePage.PAUSE)
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            check(commands.last() == GameCommand.ResumeGame)
+            menu.snapshot(mobile.snapshot())
+            draw()
+            commands.clear()
+            tap(400, 343)
+            check(menu.page == GamePage.SETTINGS) { menu.page }
+            drag(294, 281, 294, 130)
+            tap(45, 112)
+            rejectSettings = true
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            check(posted.isNotEmpty()) { "保存回调未交回宿主线程" }
+            draw()
+            val settings = GameCommand.ApplySettings(mapOf("showUnitWaypoints" to "false"))
+            check(commands.single() == settings && menu.page == GamePage.SETTINGS) { commands }
+            check("未能保存" in dom.getInnerRml("message").orEmpty())
+            rejectSettings = false
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
+            tap(752, 23)
+            check(commands == listOf(settings, settings) && menu.page == GamePage.MAIN_MENU) { commands }
+            tap(400, 343)
+            drag(294, 281, 440, 281)
+            tap(752, 23)
+            val volume = (commands.last() as GameCommand.ApplySettings).values
+            check(volume.keys == setOf("musicVolume") && volume.getValue("musicVolume").toFloat() in 0.7f..0.9f) { volume }
+            tap(400, 270)
+            check(menu.page == GamePage.MULTIPLAYER)
+            tap(400, 130)
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
+            tap(400, 270)
+            val before = commands.size
+            checkNotNull(inputResult)("late.example")
+            draw()
+            check(commands.size == before) { "重新打开同一页面后执行了旧输入 $commands" }
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
+            tap(400, 395)
+            check(drawn.any { it.endsWith("help1.png") })
+            tap(400, 300)
+            check(drawn.any { it.endsWith("help2.png") })
+            tap(20, 20)
+            check(menu.page == GamePage.MAIN_MENU)
+            RmlNative.resize(handle, 1280, 720, 2f)
+            draw()
+            tap(640, 225)
+            check(menu.page == GamePage.SINGLE_PLAYER) { "紧凑横屏主菜单不可点击" }
+            check(errors.isEmpty()) { errors }
+            println("PASS: Android RmlUi touch, map grid, drag, back, pause, settings retry, help and compact landscape")
         } finally { RmlNative.destroy(handle) }
     }
 }

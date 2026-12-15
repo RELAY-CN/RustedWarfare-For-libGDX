@@ -104,7 +104,7 @@ gradle :Android:bundleDebug -PframeworkLocal "-PoriginalAndroidJar=/games/androi
 | `desktop-modular.zip` | `game-lib.jar` 与 `plugins/` 下五个可独立替换的 UI JAR |
 | `android.zip` | 已签名游戏 APK 与四个可独立安装的 UI APK |
 
-桌面包需要 Java 17+ 及原版素材。RmlUi 与 libRocket 自带所需 FreeType，libRocket 支持 Windows x86/x64 和 Linux x64。矩阵中间产物只在桌面汇总成功后清理，失败运行保留重跑所需输入。独立的 Desktop-LwJGL3 工作流将其发行 JAR 归入一个 ZIP。
+桌面包需要 Java 17+ 及原版素材。RmlUi 与 libRocket 自带所需 FreeType，libRocket 支持 Windows x86/x64 和 Linux x64。桌面汇总结束后，无论成败，`cleanup-staging` 都会清理当次运行的 `_stage-*` 中间包。独立的 Desktop-LwJGL3 工作流将其发行 JAR 归入一个 ZIP。
 
 每次 **libGDX** 工作流都构建 Android 游戏与插件，从 [All-Res-Files 的 Android 1.15 Release](https://github.com/RELAY-CN/All-Res-Files/releases/tag/android-1.15) 下载 `1.15.apk` 和 `1.15.jar` 到根目录 `dependence/`，分别核对固定 SHA-256。两者是同一份 1.15 APK 及其转换 JAR，本地构建也可将这两个路径传给 `originalApk` 和 `originalAndroidJar`。下载文件不纳入 Git。
 
@@ -114,4 +114,4 @@ gradle :Android:bundleDebug -PframeworkLocal "-PoriginalAndroidJar=/games/androi
 
 ## 运行检查
 
-Linux x86-64 桌面已从 RmlUi 中文菜单进入 *Bridges Over Lava*。Android 9 x86-64 模拟器已从 Classic UI 菜单进入 *1v3 Island*，按返回键暂停后可选择 Continue 回到同一局。跨平台联机和 Android 实体设备仍待实测。[运行画面](../README.md#运行画面)
+Windows x64 已验证外置插件选择页及五套 UI 启动。Linux x86-64 桌面已从 RmlUi 中文菜单进入 *Bridges Over Lava*。Android 9 x86-64 模拟器已从移动菜单进入 *Dividing River*，验证暂停、继续、保存设置和返回选择页后重新启动。跨平台联机和 Android 实体设备仍待实测。[运行画面](../README.md#运行画面)

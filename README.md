@@ -2,7 +2,7 @@
 
 用 libGDX 运行《铁锈战争》1.15 的桌面和 Android 客户端，复用原版游戏逻辑、地图与素材。`UI-Plugin/` 提供五个独立界面模块：libRocket、RmlUi-libRocket、MaterialDesign、HumanInterfaceGuidelines 和 FluentDesign，默认选择 `rmlui`。游戏启动页负责安装和选择外部插件，界面通过 Framework 的 `GameUi`、`GameClient` 和 `GameContent` 接入业务。
 
-五模块正在整合。原版文档脚本、完整内容能力和跨平台运行仍需验证，下面的运行截图记录此前客户端的实测状态。
+默认的 RmlUi 插件在桌面加载原版 RML，在 Android 使用参考原版 1.15 APK 的独立触控界面。Windows x64 已启动五个界面，全部页面和跨端联机仍需逐项验证。
 
 ## 运行画面
 
@@ -10,9 +10,13 @@ Linux x86-64 桌面已从 RmlUi 中文菜单进入单人地图 *Bridges Over Lav
 
 ![Linux 桌面的 Bridges Over Lava 单人对局，可见工程车、建造栏和小地图](docs/images/linux-bridges-over-lava.png)
 
-Android 9 x86-64 模拟器已从 Classic UI 菜单进入单人地图 *1v3 Island*，并验证了返回键暂停和继续对局。安装包名为 `com.corrodinggames.rts.relaycn.libgdx`。
+Android 9 x86-64 模拟器使用 `rmlui` 插件进入战役第一关 *Dividing River*。已验证选图滚动、设置保存、返回键暂停和继续对局，以及退回插件选择页后在同一进程内重新启动。安装包名为 `com.corrodinggames.rts.relaycn.libgdx`。
 
-![Android 9 上的 1v3 Island 单人对局和工程车建造栏](docs/images/android-1v3-island.png)
+| Android 主菜单 | 遭遇战选图 |
+| --- | --- |
+| ![Android 竖排触控主菜单](docs/images/android-rmlui-menu.png) | ![三列缩略图和难度选择](docs/images/android-rmlui-maps.png) |
+
+![Android 9 上的 Dividing River 战役和工程车建造栏](docs/images/android-dividing-river.png)
 
 ## 文档
 

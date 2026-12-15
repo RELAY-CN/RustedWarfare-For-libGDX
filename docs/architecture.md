@@ -11,7 +11,7 @@
 | `Android` | `RwGdxActivity`、`AndroidGameRenderer`、`AndroidGameClient`、触摸与生命周期适配 |
 | `RmlUi` | 原版 RML 路径加载、libGDX 绘制回调与 JNI 桥 |
 | `UI-Plugin/libRocket` | 原版 libRocket 桌面插件，注册 `librocket` |
-| `UI-Plugin/RmlUi-libRocket` | RmlUi 原版文档插件，注册默认选择 `rmlui` |
+| `UI-Plugin/RmlUi-libRocket` | 默认 `rmlui`，桌面原版文档和 Android 独立触控菜单 |
 | `UI-Plugin/MaterialDesign` | Material 导航与卡片界面，注册 `material` |
 | `UI-Plugin/HumanInterfaceGuidelines` | 分组界面与自适应分栏，注册 `hig` |
 | `UI-Plugin/FluentDesign` | Fluent 侧栏与命令区，注册 `fluent` |
@@ -32,7 +32,7 @@ Framework 的 `API` 定义 `GameClient`、`GameUi`、`UiHost` 和 `GameUiControl
 
 默认选择为 `rmlui`，五种界面分别构建和安装。桌面启动时可导入插件 JAR，Android 启动页可导入插件 APK 或选择已安装的插件应用。两端的 `GameClient` 接入房间、开局、聊天与设置，`GameContent` 定义场景、服务器、存档、回放、模组、按键和插件页操作。宿主只声明真实可用的内容能力；未接通的功能会显示不可用原因。
 
-原版文档插件正在补齐页面脚本与动态内容，当前编译成功不代表原版全部页面已通过运行验收。三套设计插件共用类型化页面动作，同时保留各自导航和布局。`Plugin-ClassicUi` 已由五模块结构取代。
+两套原版界面仍在补齐页面脚本与动态内容。三套设计插件共用类型化页面动作，同时保留各自导航和布局。
 
 新插件继承 Framework 的 `BaseGamePlugin` 并提供公开无参构造，在加载时注册 `GameUiFactory`、设置或协议工厂。宿主只按文本读取以下入口索引，不提前构造未选插件。
 
@@ -58,7 +58,9 @@ java -Drw.ui=my-ui -jar game-lib.jar
 
 `my-ui` 必须与工厂的 `id` 一致，找不到时回到插件选择入口。Android 导入到应用私有 `filesDir/plugins`，APK 根目录必须包含有效 DEX、Manifest 和唯一插件声明；也可选择声明 `CONFIGURE_PLUGIN` 的已安装应用。仅准备选中插件及其依赖的 DEX 和当前进程 ABI 原生库。两端的界面切换与生命周期由 `GameUiController` 管理。
 
-插件设置使用 `rw-framework-plugins` 存储：桌面使用 libGDX Preferences，Android 使用应用私有 SharedPreferences。插件与设置事务、注册项和协议实例均由 Framework 管理生命周期。
+Android 的 ART 将已加载的 JNI 库与类加载器绑定。`AndroidPluginNativeLibraries` 按选中归档的路径、顺序和内容摘要隔离提取目录，再按归档序号和 ABI 分目录。进程存活期间，相同原生库路径复用原加载器，纯 DEX 插件组合按次创建。Activity、插件实例和渲染上下文仍按次释放。
+
+插件设置使用 `rw-framework-plugins` 存储，桌面使用 libGDX Preferences，Android 使用应用私有 SharedPreferences。插件与设置事务、注册项和协议实例均由 Framework 管理生命周期。
 
 ## 协议扩展
 
@@ -68,7 +70,9 @@ java -Drw.ui=my-ui -jar game-lib.jar
 
 RmlUi 由 `OriginalRmlUiPlugin`（ID 为 `rmlui`）接入 `GameUi`。`RmlNative` 用 JNI 传递几何、纹理、裁剪、输入、内联事件和 DOM 访问，由 `RmlRenderer` 使用 libGDX 绘图。脚本事件在 JNI 返回后执行，避免重入原生上下文。[RmlUi 项目](https://github.com/mikke89/RmlUi)
 
-Linux x86 和 x86-64 的 JNI 库均已编译，Android 包包含四种 ABI 的 JNI 库。Linux x86-64 与 Android 9 x86-64 已从 RmlUi 菜单进入单人对局。Linux x86 完整客户端、Android 其他 ABI 和 Windows 的 RmlUi 运行仍待实测。[选择界面](build.md#选择界面) · [运行画面](../README.md#运行画面)
+桌面由 `OriginalGameScripts` 解释宿主的 `gui/` 文档。Android 加载插件中的 `rw-mobile/menu.rml` 与 `menu.rcss`，通过 `UiAssets` 和游戏资源读取原版图片。`AndroidMenu` 根据触摸方向区分滑条、滚动与点击，使用 `GameNavigation` 维护历史。页面关闭后忽略迟到的命令和输入回调，Surface 重建时保留当前页面和设置草稿。
+
+Windows x64 已验证五种界面启动。Linux x86-64 与 Android 9 x86-64 已从 RmlUi 菜单进入单人对局。Android 插件包含四种 ABI 的 JNI 库，其他三种 ABI 及 Linux x86 完整客户端仍待实测。[选择界面](build.md#选择界面) · [运行画面](../README.md#运行画面)
 
 ## LWJGL3 模块
 

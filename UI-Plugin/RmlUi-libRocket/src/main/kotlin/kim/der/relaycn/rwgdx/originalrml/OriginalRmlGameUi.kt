@@ -1,22 +1,20 @@
 package kim.der.relaycn.rwgdx.originalrml
 
 import com.badlogic.gdx.Application
-import com.badlogic.gdx.Files
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
-import com.badlogic.gdx.files.FileHandle
-import com.badlogic.gdx.utils.GdxRuntimeException
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.graphics.GameFonts
+import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
 import kotlin.math.roundToInt
 import kim.der.relaycn.rwgdx.rmlui.RmlNative
 import kim.der.relaycn.rwgdx.rmlui.RmlRenderer
-import java.io.InputStream
 import java.util.Properties
 
-/** 保留原 RML/RCSS 的文档结构与相对路径，不生成替代菜单。 */
-class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
+/** 共用渲染上下文。桌面执行原版脚本，Android 使用 APK 资源和独立的触控页面。 */
+class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, OriginalUiScriptHost {
+    private var mobile: AndroidMenu? = null
     private lateinit var client: GameClient
     private lateinit var host: UiHost
     private var state = GameSnapshot()
@@ -39,17 +37,22 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     override fun attach(client: GameClient, host: UiHost) {
         check(renderer == null)
         this.client = client; this.host = host; state = client.snapshot()
-        bindings = OriginalKeyBindings(client, host, this)
-        interpreter = OriginalGameScripts(client, this, ::invoke) { message -> host.post(Runnable { Gdx.app.error("OriginalRmlUi", message) }) }
         resource("translations/Strings.properties").reader("UTF-8").use { translations.load(it) }
         val localized = resource("translations/Strings_zh_cn.properties")
         if (localized.exists()) localized.reader("UTF-8").use { translations.load(it) }
         translations.setProperty("menus.settings.option.sendReports", kim.der.relaycn.rwgdx.host.CrashReporting.LABEL)
+        if (androidAssets != null) mobile = AndroidMenu(client, host, translations)
+        else {
+            bindings = OriginalKeyBindings(client, host, this)
+            interpreter = OriginalGameScripts(client, this, ::invoke) { message -> host.post(Runnable { Gdx.app.error("OriginalRmlUi", message) }) }
+        }
         createContext()
     }
 
     private fun createContext() {
+        val menu = mobile
         val target = RmlRenderer(::readResource) { action ->
+            if (menu != null) return@RmlRenderer menu.enqueue(action)
             check(action.startsWith("script:")) { "Unexpected original RML action: $action" }
             // JNI 正在分发事件时只入队；DOM/切页必须等 native 栈返回。
             scripts.addLast(action.removePrefix("script:"))
@@ -57,11 +60,17 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         renderer = target
         target.resize(host.width.coerceAtLeast(1), host.height.coerceAtLeast(1))
         native = RmlNative.create(target, GameFonts.resolve().readBytes(), host.width.coerceAtLeast(1), host.height.coerceAtLeast(1), host.density.coerceAtLeast(1f))
-        open(document, false)
-        drainScripts()
+        if (menu != null) {
+            resize(host.width, host.height)
+            menu.bind(native)
+        } else {
+            open(document, false)
+            drainScripts()
+        }
     }
 
     private fun readResource(path: String): ByteArray {
+        if (androidAssets != null) return mobileResource(path, androidAssets) { Gdx.files.internal(it).readBytes() }
         val normalized = originalResourcePath(path)
         val bytes = resource(normalized).readBytes()
         if (!normalized.endsWith(".rml") && !normalized.endsWith(".rcss")) return bytes
@@ -74,14 +83,8 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         return text.toByteArray(Charsets.UTF_8)
     }
 
-    private fun resource(path: String): FileHandle {
-        val internal = Gdx.files.internal(originalInternalPath(path, Gdx.app.type == Application.ApplicationType.Desktop))
-        if (internal.exists()) return internal
-        // 原版 Android 不含 RML 界面：读取插件 APK 携带的桌面 gui，或经父加载器读取宿主 APK 根目录资源。
-        val loader = OriginalRmlGameUi::class.java.classLoader
-        val bundled = listOf("rw-original/$path", path).firstOrNull { loader.getResource(it) != null } ?: return internal
-        return ClassLoaderFileHandle(loader, bundled)
-    }
+    private fun resource(path: String) =
+        Gdx.files.internal(originalInternalPath(path, Gdx.app.type == Application.ApplicationType.Desktop))
 
     private fun invoke(name: String, args: List<Any?>): Any? = when (name) {
         "isIOS" -> Gdx.app.type == Application.ApplicationType.iOS
@@ -161,21 +164,22 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     override fun onSnapshot(snapshot: GameSnapshot) {
         val enteringPause = state.phase != GamePhase.PAUSED && snapshot.phase == GamePhase.PAUSED
         state = snapshot
+        mobile?.let { return it.snapshot(snapshot) }
         if (enteringPause) {
             history.clear()
             open("mainMenu.rml", false)
         }
     }
-    /** 将游戏错误写入宿主日志，忽略其他事件。 */
+    /** 在移动页面显示事件，同时保留宿主错误日志。 */
     override fun onEvent(event: GameEvent) {
+        mobile?.event(event)
         if (event is GameEvent.Error) Gdx.app.error("OriginalRmlUi", event.message)
     }
     /** 原生上下文有效且宽高均为正值时，同步渲染器和文档的布局尺寸。 */
     override fun resize(width: Int, height: Int) {
         if (native == 0L || width <= 0 || height <= 0) return
-        val density = host.density.coerceAtLeast(1f)
-        val base = if (Gdx.app.type == Application.ApplicationType.Android) 1f / density else 1f
-        scale = maxOf(base, minWidth / width, minHeight / height)
+        val density = if (mobile != null) host.density else host.density.coerceAtLeast(1f)
+        scale = maxOf(1f, minWidth / width, minHeight / height)
         val w = (width * scale).roundToInt()
         val h = (height * scale).roundToInt()
         renderer!!.resize(w, h)
@@ -186,16 +190,20 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     /** 菜单可见且上下文可用时更新解释器，在原生绘制前后分别执行排队的脚本。 */
     override fun render(deltaSeconds: Float) {
         if (paused || native == 0L || state.phase == GamePhase.PLAYING) return
-        interpreter.update(deltaSeconds)
-        drainScripts()
+        val menu = mobile
+        if (menu != null) menu.update() else {
+            interpreter.update(deltaSeconds)
+            drainScripts()
+        }
         val target = renderer!!
         target.begin()
         try { RmlNative.render(native) } finally { target.end() }
-        drainScripts()
+        if (menu == null) drainScripts()
     }
     /** 对局中仅拦截返回键和 Esc 请求暂停。菜单中转交键盘、主触点和滚轮事件并处理脚本。 */
     override fun input(event: UiInput): Boolean {
         if (paused || native == 0L) return false
+        mobile?.let { return it.input(event) }
         val back = event is UiInput.KeyDown && (event.keyCode == Input.Keys.ESCAPE || event.keyCode == Input.Keys.BACK)
         if (state.phase == GamePhase.PLAYING) { if (back) submit(GameCommand.PauseGame); return back }
         if (event is UiInput.KeyDown && bindings.keyDown(event.keyCode)) return true
@@ -222,11 +230,5 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         try { if (old != 0L) RmlNative.destroy(old) } finally { renderer?.close(); renderer = null }
     }
     /** 销毁原生上下文和渲染器，清空脚本队列与页面历史。 */
-    override fun close() { destroyContext(); scripts.clear(); history.clear() }
-}
-
-/** 经指定类加载器读取资源；DexClassLoader 可读取插件 APK 内的非类文件。 */
-private class ClassLoaderFileHandle(private val loader: ClassLoader, path: String) : FileHandle(path, Files.FileType.Classpath) {
-    override fun read(): InputStream = loader.getResourceAsStream(path()) ?: throw GdxRuntimeException("Original resource not found: ${path()}")
-    override fun exists(): Boolean = loader.getResource(path()) != null
+    override fun close() { mobile?.close(); destroyContext(); scripts.clear(); history.clear() }
 }

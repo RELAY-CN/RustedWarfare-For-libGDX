@@ -11,7 +11,7 @@
 | 模块 | UI ID | 展示方式与平台 |
 | --- | --- | --- |
 | [libRocket](libRocket/README.md) | `librocket` | 原版 libRocket JNI 与文档，桌面 |
-| [RmlUi-libRocket](RmlUi-libRocket/README.md) | `rmlui` | RmlUi 渲染原版文档，桌面和 Android |
+| [RmlUi-libRocket](RmlUi-libRocket/README.md) | `rmlui` | 桌面加载原版 RML，Android 使用参考 1.15 APK 的独立触控布局 |
 | [MaterialDesign](MaterialDesign/README.md) | `material` | Scene2D Material 主题与卡片布局 |
 | [HumanInterfaceGuidelines](HumanInterfaceGuidelines/README.md) | `hig` | Scene2D 明亮分组与自适应分栏 |
 | [FluentDesign](FluentDesign/README.md) | `fluent` | Scene2D 深色侧栏与命令区 |

@@ -1,6 +1,6 @@
 # Android
 
-采用官方 libGDX Android backend 的游戏宿主，负责 Activity、触摸、绘图、音频、游戏客户端和外部插件安装。启动 Activity 为 `RwGdxActivity`，由 `DefaultAndroidGameIntegration` 创建引擎适配。
+采用官方 libGDX Android backend 的游戏宿主，负责 Activity、触摸、绘图、音频、游戏客户端和外部插件安装。从桌面图标启动时，`PluginPickerActivity` 显示插件选择页。点击「启动游戏」进入 `RwGdxActivity`，由 `DefaultAndroidGameIntegration` 创建引擎适配。
 
 [项目概览](../README.md) · [Android 构建](../docs/build.md#android) · [UI 插件](../UI-Plugin/README.md)
 
@@ -20,6 +20,8 @@ gradle :Android:bundleDebug -PframeworkLocal "-PoriginalAndroidJar=/games/androi
 
 ## 插件与源码
 
-启动页支持导入插件 APK 或选择已安装的插件应用，导入文件保存在应用私有 `filesDir/plugins`。宿主只准备选中插件及其依赖的 DEX 和当前 ABI 原生库。原版 libRocket 插件的 Android 路径尚未提供。
+启动页支持导入插件 APK 或选择已安装的插件应用，导入文件保存在应用私有 `filesDir/plugins`。默认界面 [RmlUi](../UI-Plugin/RmlUi-libRocket/README.md#android-插件) 使用移动版触控菜单。原版 libRocket 插件仅支持桌面。
+
+宿主只准备选中插件及其依赖的 DEX 和当前 ABI 原生库。游戏出错退回选择页后，可以在同一进程中再次启动。包含 JNI 的同一组插件复用类加载器，避免 ART 拒绝重复打开共享库。插件或依赖更新后使用独立目录和新加载器。每次进入游戏都会创建新的界面和引擎适配实例。
 
 入口源码位于 `src/main/kotlin/kim/der/relaycn/rwgdx/host/`，包括 `RwGdxActivity`、`AndroidGameApplication`、`AndroidPluginLoader` 和 `PluginPickerActivity`。真实设备与各 ABI 的验收范围见根 README 和构建文档。
