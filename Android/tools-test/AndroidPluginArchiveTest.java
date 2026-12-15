@@ -73,6 +73,7 @@ public final class AndroidPluginArchiveTest {
                 "压缩原生库提取内容不一致");
             check(paths.equals(AndroidPluginNativeLibraries.INSTANCE.prepare(List.of(installed.toFile()),
                 libraries.toFile(), List.of("x86_64"))), "相同版本重复提取路径变化");
+            checkRestart(installed, libraries);
             Path unsafe = Files.write(root.resolve("unsafe.apk"), archive("sample.Entry", "lib/x86_64/../escape.so"));
             fails(() -> AndroidPluginNativeLibraries.INSTANCE.prepare(List.of(unsafe.toFile()), libraries.toFile(),
                 List.of("x86_64")));
@@ -117,6 +118,30 @@ public final class AndroidPluginArchiveTest {
                 }
             }
         }
+    }
+
+    private static void checkRestart(Path installed, Path libraries) throws IOException {
+        var nativeLibraries = AndroidPluginNativeLibraries.INSTANCE;
+        var abis = List.of("x86_64");
+        var ui = List.of(installed.toFile());
+        var owners = new java.util.HashSet<String>();
+        kotlin.jvm.functions.Function1<List<String>, ClassLoader> create = paths -> {
+            for (String path : paths) check(owners.add(path), "同一路径的 JNI 库被交给了不同的类加载器");
+            return new ClassLoader() {};
+        };
+        var first = nativeLibraries.load(ui, libraries.toFile(), abis, create);
+        check(first == nativeLibraries.load(ui, libraries.toFile(), abis, create), "崩溃返回后没有复用加载器");
+        Path protocol = libraries.resolve("protocol.apk");
+        Files.write(protocol, archive("one.Entry", "assets/config"));
+        var pair = List.of(installed.toFile(), protocol.toFile());
+        var second = nativeLibraries.load(pair, libraries.toFile(), abis, create);
+        check(first != second, "切换协议后仍在使用旧的 DEX 集合");
+        Files.write(protocol, archive("two.Entry", "assets/config"));
+        check(second != nativeLibraries.load(pair, libraries.toFile(), abis, create), "同路径更新纯 DEX 依赖未生效");
+        check(first == nativeLibraries.load(ui, libraries.toFile(), abis, create), "切回原协议丢失了 JNI 所有者");
+        var dexOnly = List.of(protocol.toFile());
+        check(nativeLibraries.load(dexOnly, libraries.toFile(), abis, create) !=
+            nativeLibraries.load(dexOnly, libraries.toFile(), abis, create), "纯 DEX 插件不应随进程常驻");
     }
 
     private static byte[] archive(String entries, String library) throws IOException {

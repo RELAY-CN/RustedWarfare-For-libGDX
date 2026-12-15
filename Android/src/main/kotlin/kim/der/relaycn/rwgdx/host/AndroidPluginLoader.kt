@@ -33,10 +33,14 @@ class AndroidPluginLoader(context: Context, ui: String, protocol: String?) {
         val is64Bit = if (Build.VERSION.SDK_INT >= 23) Process.is64Bit()
             else System.getProperty("os.arch").orEmpty().contains("64")
         val abis = if (is64Bit) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS
-        val libraries = AndroidPluginNativeLibraries.prepare(archives, File(context.codeCacheDir, "plugin-libraries"), abis.toList())
-        loader = if (archives.isEmpty()) javaClass.classLoader!! else
-            DexClassLoader(archives.joinToString(File.pathSeparator) { it.absolutePath }, context.codeCacheDir.path,
-                libraries.joinToString(File.pathSeparator).takeIf { it.isNotEmpty() }, javaClass.classLoader)
+        val parent = javaClass.classLoader!!
+        val cache = context.codeCacheDir
+        loader = if (archives.isEmpty()) parent else AndroidPluginNativeLibraries.load(
+            archives, File(cache, "plugin-libraries"), abis.toList()
+        ) { libraries ->
+            DexClassLoader(archives.joinToString(File.pathSeparator) { it.absolutePath }, cache.path,
+                libraries.joinToString(File.pathSeparator).takeIf { it.isNotEmpty() }, parent)
+        }
     }
 
     /**
