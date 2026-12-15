@@ -6,11 +6,16 @@ internal fun originalInternalPath(path: String, desktop: Boolean): String =
 
 /** 原版前缀只映射到资源根目录；相对路径允许回到根内，绝不越出根。 */
 internal fun originalResourcePath(source: String): String {
-    val path = source.replace('\\', '/')
+    // RmlUi 可能已经在修饰符前拼上文档目录，仅普通相对图片继承该目录。
+    val raw = source.replace('\\', '/')
+    val local = raw.removePrefix("gui/")
+    val path = local.removePrefix("lazy:").removePrefix("thumbnail:").removePrefix("nocolor:")
+    require(path.isNotBlank() && !path.startsWith('/')) { "Invalid original RML resource: $source" }
     val mapped = when {
         path.startsWith("drawable:") -> "res/drawable/" + path.removePrefix("drawable:")
         path.startsWith("assets:") -> path.removePrefix("assets:")
         path.startsWith("base:") -> path.removePrefix("base:").removePrefix("assets/")
+        raw.startsWith("gui/") -> "gui/$path"
         else -> path
     }
     require(mapped.isNotBlank() && !mapped.startsWith('/') && ':' !in mapped && '\u0000' !in mapped) { "Invalid original RML resource: $source" }

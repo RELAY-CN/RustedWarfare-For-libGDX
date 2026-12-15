@@ -36,9 +36,10 @@ internal class DesktopGameContent(private val engine: GameEngine) {
         snapshot = GameContentSnapshot(capabilities = capabilities, errors = errors,
             scenarios = scan(GameContentCapability.SCENARIOS) {
                 listOf("maps/normal" to ScenarioKind.CAMPAIGN, "maps/skirmish" to ScenarioKind.SKIRMISH,
-                    "maps/challenge" to ScenarioKind.CHALLENGE, "maps/skirmish" to ScenarioKind.SANDBOX).flatMap { (root, kind) ->
+                    "maps/challenge" to ScenarioKind.CHALLENGE, "maps/survival" to ScenarioKind.CHALLENGE,
+                    "maps/skirmish" to ScenarioKind.SANDBOX).flatMap { (root, kind) ->
                     checkNotNull(FileLoader.h(root)) { "无法读取场景目录: $root" }.filter { it.endsWith(".tmx") && '/' !in it && '\\' !in it }
-                        .map { Scenario("${kind.name}:$root/$it", com.corrodinggames.rts.appFramework.i.e(it), kind, "$root/$it") }
+                        .sorted().map { Scenario("${kind.name}:$root/$it", com.corrodinggames.rts.appFramework.i.e(it), kind, "$root/$it") }
                 }
             },
             saves = scan(GameContentCapability.SAVES) { saves.list().map { SavedGame(it.name, it.nameWithoutExtension, it.lastModified()) } },

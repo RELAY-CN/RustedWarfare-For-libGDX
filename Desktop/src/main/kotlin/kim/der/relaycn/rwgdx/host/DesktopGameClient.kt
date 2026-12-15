@@ -58,7 +58,8 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
             completion(result)
         })
     }
-    private val settingsIds = listOf("masterVolume", "musicVolume", "gameVolume", "enableSounds", "renderVsync", "showFps", "mouseSupport", "keyboardSupport", "scrollSpeed", "aiDifficulty")
+    private val reporting = CrashReporting(kim.der.relaycn.rwgdx.plugin.GdxPluginStorage())
+    private val settingsIds = EngineSettings.common + "renderVsync"
     private val maps = File("assets/$SKIRMISH_MAP_ROOT").let { root ->
         if (root.isDirectory) root.walkTopDown().filter { it.isFile && it.extension == "tmx" }
             .map { GameMap(SKIRMISH_MAP_ROOT + it.relativeTo(root).invariantSeparatorsPath, it.nameWithoutExtension) }.toList()
@@ -202,17 +203,10 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
     }
 
     /** 校验设置并保存旧值，提交和回滚都会同步引擎配置与窗口垂直同步选项。 */
-    override fun prepareSettings(values: Map<String, String>): SettingsTransaction {
-        val booleanIds = setOf("enableSounds", "renderVsync", "showFps", "mouseSupport", "keyboardSupport")
-        values.forEach { (key, value) ->
-            require(key in settingsIds) { "不支持的设置: $key" }
-            require(when {
-                key in booleanIds -> value == "true" || value == "false"
-                key == "aiDifficulty" -> value.toIntOrNull()?.let { it in -2..3 } == true
-                key == "scrollSpeed" -> value.toFloatOrNull()?.let { it.isFinite() && it > 0f } == true
-                else -> value.toFloatOrNull()?.let { it.isFinite() && it in 0f..1f } == true
-            }) { "无效设置值: $key" }
-        }
+    override fun prepareSettings(values: Map<String, String>) = reporting.prepare(values, ::prepareEngineSettings)
+
+    private fun prepareEngineSettings(values: Map<String, String>): SettingsTransaction {
+        EngineSettings.validate(settingsIds, values)
         val previous = values.keys.associateWith { engine.bQ.getValueDynamic(it) }
         fun write(settings: Map<String, String?>) {
             settings.forEach { (key, value) -> check(engine.bQ.setValueDynamic(key, value)) { "设置失败: $key" } }
@@ -409,11 +403,8 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
                 canStart = canStartRoom(net)
             )
         } else null
-        val settings = settingsIds.map { key ->
-            val value = engine.bQ.getValueDynamic(key)
-            GameSetting(key, key, value ?: "", if (value == "true" || value == "false") SettingKind.BOOLEAN else SettingKind.NUMBER)
-        }
-        val next = GameSnapshot(phase, net.y ?: "Player", room, maps, settings, hasGame())
+        val settings = settingsIds.map { key -> EngineSettings.setting(key, engine.bQ.getValueDynamic(key)) }
+        val next = GameSnapshot(phase, net.y ?: "Player", room, maps, settings + reporting.setting, hasGame())
         if (state != next) { state = next; listeners.forEach { it.onSnapshot(next) } }
     }
     /** 标记客户端已关闭，取消入房、断开连接并刷新状态，最后清空监听器。 */

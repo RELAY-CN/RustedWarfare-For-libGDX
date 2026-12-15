@@ -7,9 +7,9 @@ import javax.xml.parsers.DocumentBuilderFactory
 import org.xml.sax.InputSource
 
 /** 无图形环境的脚本边界检查，可直接作为 JVM main 运行。 */
-fun main() {
-    val root = File(System.getProperty("originalDir", "${System.getProperty("user.home")}/Downloads/Rusted Warfare"))
-    val documents = listOf("mainMenu", "singleplayer", "levelSelect", "settings").associateWith {
+fun main(args: Array<String>) {
+    val root = File(args.single())
+    val documents = listOf("mainMenu", "singleplayer", "levelSelect", "levelOptions", "mods", "settings", "settingsKeyBinding").associateWith {
         File(root, "assets/gui/$it.rml").readText()
     }
     val commands = mutableListOf<GameCommand>()
@@ -30,7 +30,7 @@ fun main() {
     val client = object : GameClient, GameContent {
         override fun content() = contentSnapshot
         override fun request(request: GameContentRequest, completion: (GameContentResult) -> Unit) { requests += request; completion(GameContentResult.Success) }
-        override fun snapshot() = GameSnapshot(maps = listOf(GameMap("maps/skirmish/test.tmx", "A & B <map> _ONCLICK_")), settings = listOf(GameSetting("enableSounds", "Sound", "false", SettingKind.BOOLEAN), GameSetting("masterVolume", "Volume", "0.5", SettingKind.NUMBER)))
+        override fun snapshot() = GameSnapshot(maps = listOf(GameMap("maps/skirmish/test.tmx", "A & B <map> _ONCLICK_")), settings = listOf(GameSetting("showFps", "Sound", "false", SettingKind.BOOLEAN), GameSetting("masterVolume", "Volume", "0.5", SettingKind.NUMBER)))
         override fun subscribe(listener: GameListener) = Subscription { }
         override fun submit(command: GameCommand, completion: (CommandResult) -> Unit) { commands += command; completion(CommandResult.Success) }
     }
@@ -56,9 +56,33 @@ fun main() {
         }
     }, { error(it) })
     var expressionCount = 0
-    documents.values.forEach { text ->
-        Regex("\\$\\{([^}]+)}").findAll(text).map { it.groupValues[1] }.filterNot { it.startsWith("i:") }.forEach { scripts.evaluate(it); expressionCount++ }
+    documents.forEach { (name, text) ->
+        val rendered = originalDocument(text) { expression ->
+            if (expression.startsWith("i:")) "测试" else {
+                expressionCount++
+                scripts.evaluate(expression)?.toString().orEmpty()
+            }
+        }
+        check("header-color:" !in rendered && "border-style:" !in rendered)
+        when (name) {
+            "mainMenu" -> check("font-size: 37px;" in rendered && ".menuCenterOuter" in rendered)
+            "levelSelect" -> {
+                check("data-map-src=\"_IMG_\"" in rendered)
+                check(" src=\"_IMG_\"" in mapTemplate(rendered))
+            }
+            "levelOptions" -> check(" src=\"thumbnail:assets:" in rendered)
+            "mods" -> check("hasWorkshopSupport" !in rendered)
+        }
     }
+    val widgets = originalStyle(File(root, "assets/gui/rkt.rcss").readText())
+    listOf("common", "forms").forEach {
+        val converted = originalStyle(File(root, "assets/gui/$it.rcss").readText())
+        check("background-decorator" !in converted && "font-charset:" !in converted)
+    }
+    check("icon-image" !in widgets && "input.checkbox:checked" in widgets && "407px 90px 30px 30px" in widgets)
+    check("decorator: image(" in widgets)
+    check(originalResourcePath("gui/lazy:thumbnail:assets:maps/normal/a_map.png") == "maps/normal/a_map.png")
+    check(originalResourcePath("gui/nocolor:widgets.png") == "gui/widgets.png")
     check(expressionCount > 10)
     scripts.execute("openAfterHelpPopup('singleplayer.rml')")
     scripts.execute("open('levelSelect.rml', 'maps/skirmish'); showMaps()")
@@ -98,12 +122,12 @@ fun main() {
     check(runCatching { scripts.execute("loadReplay('record.replay')") }.isFailure)
     check(requests.size == 2)
     scripts.execute("loadSettings()")
-    check(dom.getAttribute("enableSounds", "checked") == null)
+    check(dom.getAttribute("showFps", "checked") == null)
     check(dom.getAttribute("networkPort", "disabled") == "disabled")
     check(dom.getAttribute("masterVolume", "disabled") == null)
     dom.setAttribute("masterVolume", "value", "0.75")
     scripts.execute("saveSettings()")
-    check(commands.last() == GameCommand.ApplySettings(mapOf("enableSounds" to "false", "masterVolume" to "0.75")))
+    check(commands.last() == GameCommand.ApplySettings(mapOf("showFps" to "false", "masterVolume" to "0.75")))
     check(runCatching { scripts.execute("unsupported()") }.isFailure)
     check(runCatching { scripts.execute("open('unterminated)") }.isFailure)
     check(runCatching { scripts.execute("startNew('../escape.tmx')") }.isFailure)

@@ -1,6 +1,7 @@
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.corrodinggames.rts.gameFramework.utility.SlickToAndroidKeycodes;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -11,13 +12,20 @@ import java.lang.invoke.MethodHandles;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import kim.der.relaycn.rwframework.plugin.PluginStorage;
+import kim.der.relaycn.rwframework.plugin.SettingsTransaction;
 import kim.der.relaycn.rwframework.ui.CommandResult;
 import kim.der.relaycn.rwframework.ui.UiHost;
+import kim.der.relaycn.rwgdx.host.CrashReporting;
+import kim.der.relaycn.rwgdx.ui.GameUiKeyBinding;
 import kim.der.relaycn.rwgdx.host.DesktopGameApplication;
 import kim.der.relaycn.rwgdx.host.DesktopGameClient;
+import kim.der.relaycn.rwgdx.host.EngineSettings;
 import kotlin.Unit;
 import kotlin.jvm.functions.Function1;
 import sun.misc.Unsafe;
@@ -32,7 +40,82 @@ public final class DesktopLifecycleTest {
         queuedPromptStaysWithOriginalConnection();
         promptReplyStaysWithOriginalConnection("old password");
         promptReplyStaysWithOriginalConnection(null);
-        System.out.println("PASS: 7 desktop lifecycle checks");
+        keyNamesRoundTrip();
+        validateSettings();
+        reportingRequiresHostConsent();
+        System.out.println("PASS: 7 desktop lifecycle checks, key names, engine settings and crash reporting consent");
+    }
+
+    private static void validateSettings() {
+        EngineSettings settings = EngineSettings.INSTANCE;
+        var ids = settings.getCommon();
+        settings.validate(ids, Map.of("showHp", "false", "scrollSpeed", "1.5", "masterVolume", "0", "aiDifficulty", "-2"));
+        for (var invalid : List.of(Map.of("renderVsync", "true"), Map.of("sendReports", "true"),
+                Map.of("showHp", "1"), Map.of("scrollSpeed", "Infinity"), Map.of("aiDifficulty", "4"),
+                Map.of("masterVolume", "NaN"), Map.of("musicVolume", "1.01"))) {
+            try {
+                settings.validate(ids, invalid);
+                throw new AssertionError("接受了无效的通用设置 " + invalid);
+            } catch (IllegalArgumentException expected) {
+                check(expected.getMessage().contains(invalid.keySet().iterator().next()), "错误未标明设置名");
+            }
+        }
+    }
+
+    private static void keyNamesRoundTrip() throws Exception {
+        for (int code : new int[]{Input.Keys.A, Input.Keys.COMMA, Input.Keys.PERIOD, Input.Keys.SLASH,
+                Input.Keys.BACKSLASH, Input.Keys.LEFT_BRACKET, Input.Keys.RIGHT_BRACKET, Input.Keys.APOSTROPHE,
+                Input.Keys.GRAVE, Input.Keys.SEMICOLON, Input.Keys.MINUS, Input.Keys.EQUALS, Input.Keys.PLUS,
+                Input.Keys.NUMPAD_0, Input.Keys.NUMPAD_1, Input.Keys.NUMPAD_9}) {
+            String name = GameUiKeyBinding.INSTANCE.keyName(code);
+            check(code == SlickToAndroidKeycodes.a(name), "原版未还原按键 " + code + " / " + name);
+        }
+        check(GameUiKeyBinding.INSTANCE.keyName(Input.Keys.UNKNOWN) == null, "未知键不能作为按键名保存");
+    }
+
+    private static final class Storage implements PluginStorage {
+        final Map<String, String> saved = new HashMap<>();
+        boolean failOnce;
+        public String read(String key) { return saved.get(key); }
+        public void write(Map<String, String> values) {
+            saved.putAll(values);
+            if (failOnce) {
+                failOnce = false;
+                throw new IllegalStateException("storage failed");
+            }
+        }
+    }
+
+    private static void reportingRequiresHostConsent() {
+        var storage = new Storage();
+        storage.saved.put("sendReports", "true");
+        var reporting = new CrashReporting(storage);
+        check("false".equals(reporting.getSetting().getValue()), "沿用了原版默认同意值");
+        var calls = new ArrayList<String>();
+        Function1<Map<String, String>, SettingsTransaction> engine = values -> {
+            check(Map.of("showFps", "true").equals(values), "上报设置进入了原版引擎");
+            return new SettingsTransaction() {
+                public void commit() { calls.add("commit"); }
+                public void rollback() { calls.add("rollback"); }
+                public void close() { calls.add("close"); }
+            };
+        };
+        var settings = Map.of("showFps", "true", "sendReports", "true");
+        storage.failOnce = true;
+        try (var transaction = reporting.prepare(settings, engine)) {
+            try {
+                transaction.commit();
+                throw new AssertionError("存储错误被忽略");
+            } catch (IllegalStateException expected) {
+                check("storage failed".equals(expected.getMessage()), "存储错误丢失");
+                transaction.rollback();
+            }
+        }
+        check(List.of("commit", "rollback", "close").equals(calls), "引擎事务未正确回滚");
+        check("false".equals(new CrashReporting(storage).getSetting().getValue()), "写入失败仍记录了同意");
+        try (var transaction = reporting.prepare(settings, engine)) { transaction.commit(); }
+        check("true".equals(new CrashReporting(storage).getSetting().getValue()), "未保存宿主选择");
+        check("true".equals(storage.read("sendReports")), "覆盖了原版设置");
     }
 
     private static void callbackStaysWithOriginalApplication() throws Exception {
@@ -224,6 +307,7 @@ public final class DesktopLifecycleTest {
                 unsafe.allocateInstance(Class.forName("com.corrodinggames.rts.gameFramework.j.ad")));
             set(client, "engine", engine);
             set(client, "settingsIds", List.of());
+            set(client, "reporting", new CrashReporting(new Storage()));
             set(client, "maps", List.of());
             set(client, "host", Proxy.newProxyInstance(UiHost.class.getClassLoader(), new Class<?>[] {UiHost.class},
                 (proxy, method, args) -> {

@@ -8,6 +8,7 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import com.badlogic.gdx.utils.Clipboard;
 import kim.der.relaycn.rwgdx.host.DesktopStartupApplication;
 import java.io.File;
 import java.nio.file.Files;
@@ -16,7 +17,8 @@ import java.nio.file.Path;
 /** 真实 GL 窗口验证缺插件、导入及同窗口切换；截图从 framebuffer 读取。 */
 public class DesktopStartupSmoke {
     public static void main(String[] args) throws Exception {
-        if (args.length < 2 || args.length > 3) throw new IllegalArgumentException("plugin.jar evidence-directory [ui-id]");
+        if (args.length < 2 || args.length > 3) throw new IllegalArgumentException("plugin.jar|--bundled evidence-directory [ui-id]");
+        boolean bundled = args[0].equals("--bundled");
         File plugin = new File(args[0]);
         Path evidence = Path.of(args[1]);
         Files.createDirectories(evidence);
@@ -27,14 +29,22 @@ public class DesktopStartupSmoke {
         var startup = new DesktopStartupApplication();
         var config = new Lwjgl3ApplicationConfiguration();
         config.setTitle("Rusted Warfare · startup smoke");
-        config.setWindowedMode(640, 480);
+        config.setWindowedMode(bundled ? 1280 : 640, bundled ? 800 : 480);
         // 断开的 Windows 会话可能没有主显示器，测试不依赖 GLFW 自动居中。
         config.setWindowPosition(0, 0);
         config.setForegroundFPS(30);
+        // 仅在测试窗口内接收复制结果，避免覆盖桌面上的私人剪贴板。
+        Clipboard clipboard = new Clipboard() {
+            private String contents = "";
+            public boolean hasContents() { return !contents.isEmpty(); }
+            public String getContents() { return contents; }
+            public void setContents(String value) { contents = value; }
+        };
         try {
             new Lwjgl3Application(new ApplicationAdapter() {
                 int step;
                 int gameFrames;
+                boolean loadingSeen;
                 long started = System.nanoTime();
                 @Override public void create() { startup.create(); }
                 @Override public void resize(int w, int h) { startup.resize(w, h); }
@@ -42,11 +52,31 @@ public class DesktopStartupSmoke {
                     startup.render();
                     // 软件 GL 首帧还会建立地图缓存，给完整原版引擎初始化保留有界时间。
                     if ((System.nanoTime() - started) / 1_000_000_000L > 180) throw new AssertionError("Startup timed out at " + step);
-                    if ((Boolean) field("busy")) return;
+                    if (step == 3) {
+                        var stage = (Stage) Gdx.input.getInputProcessor();
+                        screenshot(evidence.resolve("error.png"));
+                        if (clipboard.hasContents()) throw new AssertionError("堆栈被自动复制");
+                        click(stage, "点击复制");
+                        if (!clipboard.getContents().contains("IllegalStateException: 窗口错误页测试") ||
+                            !clipboard.getContents().contains("DesktopStartupSmoke.java:"))
+                            throw new AssertionError("错误页没有复制完整堆栈");
+                        click(stage, "退出");
+                        System.out.println("PASS: error screen, copy and exit");
+                        return;
+                    }
+                    if (bundled && field("start") != null) throw new AssertionError("Bundled JAR displayed the installer");
+                    if ((Boolean) field("busy")) {
+                        if (!loadingSeen && field("loading") != null) {
+                            screenshot(evidence.resolve("loading.png"));
+                            loadingSeen = true;
+                        }
+                        return;
+                    }
+                    if (bundled) step = 2;
                     if (step == 0) {
                         TextButton start = (TextButton) field("start");
                         if (!start.isDisabled() || field("game") != null) throw new AssertionError("Missing plugin started game");
-                        if (Gdx.input.getInputProcessor() != field("stage")) throw new AssertionError("Picker input not in libGDX");
+                        if (Gdx.input.getInputProcessor() == null) throw new AssertionError("Picker input not in libGDX");
                         screenshot(evidence.resolve("picker-empty.png"));
                         startup.importFiles(java.util.List.of(plugin));
                         step++;
@@ -56,7 +86,7 @@ public class DesktopStartupSmoke {
                         screenshot(evidence.resolve("picker-installed.png"));
                         Stage stage = (Stage) field("stage");
                         for (int i = 0; stage.getKeyboardFocus() != start && i < 20; i++) {
-                            stage.keyDown(Input.Keys.TAB);
+                            Gdx.input.getInputProcessor().keyDown(Input.Keys.TAB);
                             // ScrollPane 在 draw 时应用滚动后的控件位置，按实际显示结果断言。
                             stage.draw();
                             var focus = stage.getKeyboardFocus();
@@ -68,15 +98,21 @@ public class DesktopStartupSmoke {
                         if (stage.getKeyboardFocus() != start) throw new AssertionError("Tab cannot reach Start");
                         stage.draw();
                         screenshot(evidence.resolve("picker-keyboard.png"));
-                        stage.keyDown(Input.Keys.ENTER);
+                        Gdx.input.getInputProcessor().keyDown(Input.Keys.ENTER);
                         step++;
                     } else if (field("game") != null) {
                         if (field("stage") != null || Gdx.input.getInputProcessor() instanceof Stage)
                             throw new AssertionError("Picker retained after game launch");
-                        if (++gameFrames < 3) return;
+                        if (!loadingSeen) throw new AssertionError("Loading screen missing");
+                        if (++gameFrames < 45) return;
                         screenshot(evidence.resolve("picker-game.png"));
-                        System.out.println("PASS: missing-plugin Scene2D UI, import and same-window game launch");
-                        Gdx.app.exit();
+                        System.out.println(bundled ? "PASS: bundled startup without plugin picker" :
+                            "PASS: missing-plugin Scene2D UI, import and same-window game launch");
+                        if (bundled) Gdx.app.exit();
+                        else {
+                            step = 3;
+                            startup.guarded(() -> { throw new IllegalStateException("窗口错误页测试"); });
+                        }
                     }
                 }
                 Object field(String name) {
@@ -87,12 +123,23 @@ public class DesktopStartupSmoke {
                     } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
                 }
                 @Override public void dispose() { startup.dispose(); }
-            }, config);
+            }, config) {
+                @Override public Clipboard getClipboard() { return clipboard; }
+            };
         } finally {
             try (var paths = Files.walk(directory)) {
                 for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
             }
         }
+    }
+
+    private static void click(Stage stage, String name) {
+        TextButton button = stage.getRoot().findActor(name);
+        if (button == null) throw new AssertionError("找不到按钮 " + name);
+        var point = button.localToScreenCoordinates(new Vector2(button.getWidth() / 2, button.getHeight() / 2));
+        if (!stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT))
+            throw new AssertionError("无法点击按钮 " + name);
+        stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT);
     }
 
     private static void screenshot(Path output) {

@@ -1,33 +1,28 @@
 package kim.der.relaycn.rwgdx.host
 
-import com.badlogic.gdx.ApplicationAdapter
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics
+import org.lwjgl.glfw.GLFW
 import com.badlogic.gdx.graphics.Color
-import com.badlogic.gdx.graphics.Pixmap
-import com.badlogic.gdx.graphics.Texture
-import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator
 import com.badlogic.gdx.scenes.scene2d.Actor
 import com.badlogic.gdx.scenes.scene2d.InputEvent
 import com.badlogic.gdx.scenes.scene2d.InputListener
 import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.ui.*
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable
 import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ScreenViewport
 import kim.der.relaycn.rwframework.plugin.PluginDeclaration
-import kim.der.relaycn.rwgdx.graphics.GameFonts
 import kim.der.relaycn.rwgdx.plugin.HostResources
 import java.io.File
 import java.util.concurrent.Executors
 
 /** 缺插件时在同一个 GL 窗口完成安装；校验通过才创建游戏引擎。 */
-class DesktopStartupApplication : ApplicationAdapter() {
+class DesktopStartupApplication : GuardedApplication() {
     private var game: DesktopGameApplication? = null
     private var stage: Stage? = null
     private var skin: Skin? = null
-    private var generator: FreeTypeFontGenerator? = null
     private val imports = Executors.newSingleThreadExecutor { task ->
         Thread(task, "rw-plugin-import").apply { isDaemon = true }
     }
@@ -35,6 +30,7 @@ class DesktopStartupApplication : ApplicationAdapter() {
     private var selectedUi = System.getProperty("rw.ui", "rmlui")
     private var selectedProtocol = System.getProperty("rw.protocol", "legacy")
     private var busy = false
+    private var launchAfterDraw = false
     private var disposed = false
     private var message = "正在检查插件…"
     private var draftPath = ""
@@ -43,87 +39,58 @@ class DesktopStartupApplication : ApplicationAdapter() {
     private var status: Label? = null
     private var start: TextButton? = null
     private var scroller: ScrollPane? = null
+    private var loading: ProgressBar? = null
+    private var lastDraw = 0L
+    private val milestones = listOf("Asset Index", "SettingsEngine", "AudioEngine", "Unit.loadAllUnits",
+        "Loading custom unit data", "getAllUnitsChecksum", "Loading map data", "init complete", "正在加载界面插件")
 
     /** 在当前窗口准备插件选择界面并异步扫描，已有选择通过校验后自动启动游戏。 */
-    override fun create() {
-        try {
-            skin = createSkin()
-            stage = Stage(ScreenViewport()).also { Gdx.input.inputProcessor = it }
-            root = Table().apply { setFillParent(true); pad(24f) }
-            stage!!.addActor(root!!)
-            stage!!.addCaptureListener(object : InputListener() {
-                override fun keyDown(event: InputEvent, keycode: Int): Boolean {
-                    if (keycode == Input.Keys.ESCAPE) { Gdx.app.exit(); return true }
-                    if (keycode == Input.Keys.TAB) {
-                        val enabled = focusOrder.filter { (it !is Button || !it.isDisabled) && (it !is TextField || !it.isDisabled) }
-                        if (enabled.isEmpty()) return true
-                        val direction = if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) ||
-                            Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) -1 else 1
-                        val index = enabled.indexOf(stage!!.keyboardFocus)
-                        val next = if (index < 0) { if (direction < 0) enabled.lastIndex else 0 }
-                            else (index + direction + enabled.size) % enabled.size
-                        stage!!.keyboardFocus = enabled[next]
-                        scroller?.let { scroll ->
-                            scroll.validate()
-                            val target = enabled[next]
-                            scroll.scrollTo(target.x, target.y, target.width, target.height)
-                            scroll.updateVisualScroll()
-                        }
-                        event.stop()
-                        return true
-                    }
-                    val button = stage!!.keyboardFocus as? TextButton
-                    if (button != null && !button.isDisabled && keycode in listOf(Input.Keys.ENTER, Input.Keys.SPACE)) {
-                        button.fire(ChangeListener.ChangeEvent())
-                        event.stop()
-                        return true
-                    }
-                    return false
-                }
-            })
-            refresh(startWhenValid = true)
-        } catch (failure: Throwable) {
-            try { dispose() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
-            throw failure
-        }
+    override fun createGame() {
+        installPicker()
+        refresh(startWhenValid = true)
     }
 
-    private fun createSkin(): Skin {
-        val result = Skin()
-        skin = result
-        val source = FreeTypeFontGenerator(GameFonts.resolve())
-        generator = source
-        val font = source.generateFont(FreeTypeFontGenerator.FreeTypeFontParameter().apply {
-            size = 20; incremental = true; characters = FreeTypeFontGenerator.DEFAULT_CHARS
+    private fun installPicker() {
+        skin = HostSkin()
+        root = Table().apply { setFillParent(true); pad(24f) }
+        val picker = Stage(ScreenViewport())
+        stage = picker
+        Gdx.input.inputProcessor = protect(picker)
+        picker.addActor(root!!)
+        picker.addCaptureListener(object : InputListener() {
+            override fun keyDown(event: InputEvent, keycode: Int): Boolean {
+                if (keycode == Input.Keys.ESCAPE) { Gdx.app.exit(); return true }
+                if (keycode == Input.Keys.TAB) {
+                    val enabled = focusOrder.filter { (it !is Button || !it.isDisabled) && (it !is TextField || !it.isDisabled) }
+                    if (enabled.isEmpty()) return true
+                    val direction = if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) ||
+                        Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) -1 else 1
+                    val index = enabled.indexOf(picker.keyboardFocus)
+                    val next = if (index < 0) { if (direction < 0) enabled.lastIndex else 0 }
+                        else (index + direction + enabled.size) % enabled.size
+                    picker.keyboardFocus = enabled[next]
+                    scroller?.let { scroll ->
+                        scroll.validate()
+                        val target = enabled[next]
+                        scroll.scrollTo(target.x, target.y, target.width, target.height)
+                        scroll.updateVisualScroll()
+                    }
+                    event.stop()
+                    return true
+                }
+                val button = picker.keyboardFocus as? TextButton
+                if (button != null && !button.isDisabled && keycode in listOf(Input.Keys.ENTER, Input.Keys.SPACE)) {
+                    button.fire(ChangeListener.ChangeEvent())
+                    event.stop()
+                    return true
+                }
+                return false
+            }
         })
-        result.add("default-font", font)
-        val pixels = Pixmap(1, 1, Pixmap.Format.RGBA8888)
-        val texture = try { pixels.setColor(Color.WHITE); pixels.fill(); Texture(pixels) }
-        finally { pixels.dispose() }
-        result.add("pixel", texture)
-        fun fill(hex: String): Drawable = result.newDrawable("pixel", Color.valueOf(hex)).apply {
-            leftWidth = 14f; rightWidth = 14f; topHeight = 10f; bottomHeight = 10f
-        }
-        result.add("default", Label.LabelStyle(font, Color.WHITE))
-        result.add("default", TextButton.TextButtonStyle().apply {
-            this.font = font; fontColor = Color.WHITE; disabledFontColor = Color.valueOf("ABB4BF")
-            up = fill("264357"); over = fill("356080"); down = fill("166546")
-            checked = fill("166546"); focused = fill("356080"); disabled = fill("26313C")
-        })
-        result.add("default", TextField.TextFieldStyle().apply {
-            this.font = font; fontColor = Color.WHITE
-            background = fill("162D3B"); focusedBackground = fill("264357")
-            cursor = result.newDrawable("pixel", Color.WHITE).apply { minWidth = 2f }
-            selection = result.newDrawable("pixel", Color.valueOf("356080"))
-        })
-        result.add("default", ScrollPane.ScrollPaneStyle().apply {
-            vScroll = result.newDrawable("pixel", Color.valueOf("162D3B")).apply { minWidth = 8f }
-            vScrollKnob = result.newDrawable("pixel", Color.valueOf("7894A4")).apply { minWidth = 8f; minHeight = 24f }
-        })
-        return result
     }
 
     private fun rebuild() {
+        loading = null
         root!!.clearChildren()
         focusOrder.clear()
         val body = Table().apply { defaults().growX().space(8f); pad(8f); top() }
@@ -189,6 +156,50 @@ class DesktopStartupApplication : ApplicationAdapter() {
         updateSelection(preserveMessage = true)
     }
 
+    private fun showLoading(title: String) {
+        val table = root!!
+        table.clearChildren()
+        focusOrder.clear()
+        stage!!.keyboardFocus = null
+        stage!!.scrollFocus = null
+        scroller = null
+        start = null
+        val theme = skin!!
+        table.add(Label("Rusted Warfare", theme).apply { setFontScale(1.6f) }).left().padBottom(24f).row()
+        val style = ProgressBar.ProgressBarStyle().apply {
+            background = theme.newDrawable("pixel", Color.valueOf("264357")).apply { minHeight = 6f }
+            knobBefore = theme.newDrawable("pixel", Color.valueOf("72CEAA"))
+        }
+        loading = ProgressBar(0f, milestones.size + 1f, 1f, false, style)
+        table.add(loading).growX().maxWidth(520f).row()
+        status = Label(title, theme).apply { setEllipsis(true) }
+        table.add(status).growX().maxWidth(520f).padTop(12f)
+        lastDraw = System.nanoTime()
+    }
+
+    private fun drawPicker() {
+        val now = System.nanoTime()
+        val delta = ((now - lastDraw) / 1e9f).coerceIn(0f, 0.1f)
+        lastDraw = now
+        ScreenUtils.clear(0.035f, 0.065f, 0.095f, 1f)
+        stage?.let { it.act(delta); it.draw() }
+    }
+
+    private fun updateLoading(message: String) {
+        val bar = loading ?: return
+        val step = milestones.indexOf(message)
+        if (step >= 0) bar.value = maxOf(bar.value, step + 2f)
+        if (step < 0 && System.nanoTime() - lastDraw < 50_000_000L) return
+        status?.setText("${bar.value.toInt()} / ${bar.maxValue.toInt()}    $message")
+        // 原引擎在 GL 线程同步创建，期间主循环不能换帧。仅在默认帧缓冲上展示已到达的阶段。
+        val graphics = Gdx.graphics as Lwjgl3Graphics
+        val binding = com.badlogic.gdx.utils.BufferUtils.newIntBuffer(1)
+        Gdx.gl.glGetIntegerv(com.badlogic.gdx.graphics.GL20.GL_FRAMEBUFFER_BINDING, binding)
+        if (binding[0] != 0) return
+        drawPicker()
+        GLFW.glfwSwapBuffers(graphics.window.windowHandle)
+    }
+
     private fun button(label: String, enabled: Boolean = true, duringWork: Boolean = false, action: () -> Unit): TextButton =
         TextButton(label, skin).apply {
             isDisabled = !enabled || (busy && !duringWork)
@@ -225,7 +236,7 @@ class DesktopStartupApplication : ApplicationAdapter() {
         if (busy || disposed) return
         busy = true
         message = progress
-        rebuild()
+        if (startWhenValid) showLoading(progress) else rebuild()
         val application = Gdx.app
         imports.execute {
             val importFailure = try {
@@ -233,21 +244,26 @@ class DesktopStartupApplication : ApplicationAdapter() {
                 null
             } catch (failure: Exception) { failure }
             val result = try { Result.success(action()) } catch (failure: Exception) { Result.failure(failure) }
-            application.postRunnable {
-                if (disposed) return@postRunnable
+            application.postRunnable { guarded {
                 busy = false
                 result.fold({ found ->
                     declarations = found
                     val problem = selectionProblem()
                     message = importFailure?.let { "导入失败：${it.message}。已刷新成功安装的插件。" }
                         ?: problem ?: "已选择 $selectedUi，可以开始游戏。"
-                    if (startWhenValid && problem == null && importFailure == null) { startGame(); return@postRunnable }
+                    if (startWhenValid && problem == null && importFailure == null) {
+                        loading!!.value = 1f
+                        status!!.setText("正在启动游戏…")
+                        busy = true
+                        launchAfterDraw = true
+                        return@guarded
+                    }
                 }, { failure ->
                     declarations = emptyList()
                     message = "插件处理失败：${failure.message}。请检查文件后刷新。"
                 })
                 rebuild()
-            }
+            } }
         }
     }
 
@@ -255,36 +271,46 @@ class DesktopStartupApplication : ApplicationAdapter() {
         // 此函数只从 postRunnable 进入，避免在控件派发事件时销毁其 Stage。
         System.setProperty("rw.ui", selectedUi)
         System.setProperty("rw.protocol", selectedProtocol)
-        closePicker()
         imports.shutdown()
-        game = DesktopGameApplication().also { it.create() }
+        val glThread = Thread.currentThread()
+        game = DesktopGameApplication(this) { message ->
+            if (Thread.currentThread() === glThread) updateLoading(message)
+        }.also { it.create() }
+        closePicker()
+        busy = false
     }
 
     /** 游戏启动前绘制选择界面，启动后将每帧渲染交给游戏宿主。 */
-    override fun render() {
+    override fun renderGame() {
         game?.let { it.render(); return }
-        ScreenUtils.clear(0.035f, 0.065f, 0.095f, 1f)
-        stage?.let { it.act(Gdx.graphics.deltaTime.coerceAtMost(0.1f)); it.draw() }
+        drawPicker()
+        // 先交换加载画面，再在同一 GL 线程初始化游戏。
+        if (launchAfterDraw) {
+            launchAfterDraw = false
+            Gdx.app.postRunnable { guarded { startGame() } }
+        }
     }
 
     /** 将窗口新尺寸传给已启动的游戏，并更新仍在使用的选择界面视口。 */
-    override fun resize(width: Int, height: Int) {
+    override fun resizeGame(width: Int, height: Int) {
         game?.resize(width, height)
         stage?.viewport?.update(width, height, true)
     }
     /** 仅在游戏已启动时将暂停通知转交给游戏宿主。 */
-    override fun pause() { game?.pause() }
+    override fun pauseGame() { game?.pause() }
     /** 仅在游戏已启动时将恢复通知转交给游戏宿主。 */
-    override fun resume() { game?.resume() }
+    override fun resumeGame() { game?.resume() }
     private fun closePicker() {
-        if (Gdx.input.inputProcessor === stage) Gdx.input.inputProcessor = null
-        HostResources.close({ stage?.dispose() }, { skin?.dispose() }, { generator?.dispose() })
-        stage = null; skin = null; generator = null
+        // 游戏初始化成功后，输入已经移交给游戏宿主。
+        if (stage != null && game == null) Gdx.input.inputProcessor = null
+        HostResources.close({ stage?.dispose() }, { skin?.dispose() })
+        stage = null; skin = null
+        loading = null
         root = null; status = null; start = null; scroller = null
         focusOrder.clear(); declarations = emptyList()
     }
     /** 停止接收新的导入任务，并释放已创建的游戏宿主和选择界面。 */
-    override fun dispose() {
+    override fun disposeGame() {
         if (disposed) return
         disposed = true
         imports.shutdown()

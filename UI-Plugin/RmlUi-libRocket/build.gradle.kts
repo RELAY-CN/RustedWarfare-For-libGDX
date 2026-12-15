@@ -42,9 +42,19 @@ tasks.register<Exec>("verifyDesktopNative") {
 
 tasks.named<Test>("test") { failOnNoDiscoveredTests = false }
 
+val original = providers.gradleProperty("originalDir").orElse("${System.getProperty("user.home")}/Downloads/Rusted Warfare")
 val verifyOriginalScripts = tasks.register<JavaExec>("verifyOriginalScripts") {
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass = "kim.der.relaycn.rwgdx.originalrml.OriginalRmlScriptsCheckKt"
+    args(rootProject.file(original.get()))
 }
 tasks.named("check") { dependsOn(verifyOriginalScripts) }
+
+// 完整原版目录提供字体、地图和缩略图，独立 JNI 矩阵只需原生库。
+tasks.register<JavaExec>("verifyOriginalNative") {
+    dependsOn(tasks.testClasses, desktopPluginJar)
+    classpath = sourceSets.test.get().runtimeClasspath + files(desktopPluginJar)
+    mainClass = "kim.der.relaycn.rwgdx.originalrml.OriginalNativeCheck"
+    args(rootProject.file(original.get()))
+}

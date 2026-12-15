@@ -637,9 +637,12 @@ class DefaultGameUi(
     // DTO 保留宿主设置键；仅在展示层归类，扩展设置仍可从高级页访问。
     private fun settingPage(id: String): GamePage = when (id) {
         "masterVolume", "musicVolume", "gameVolume", "enableSounds" -> GamePage.AUDIO
-        "renderVsync", "showFps" -> GamePage.GRAPHICS
-        "mouseSupport", "keyboardSupport", "scrollSpeed" -> GamePage.CONTROLS
-        "aiDifficulty" -> GamePage.GAMEPLAY
+        "renderVsync", "showFps", "showUnitWaypoints", "showHp", "showUnitIcons", "renderDoubleScale",
+        "renderClouds", "shaderEffects", "teamShaders" -> GamePage.GRAPHICS
+        "mouseSupport", "keyboardSupport", "scrollSpeed", "quickRally", "doubleClickToAttackMove",
+        "showZoomButton", "smartSelection_v2" -> GamePage.CONTROLS
+        "aiDifficulty", "autosaving", "showSelectedUnitsList", "useMinimapAllyColors", "showWarLogOnScreen",
+        "showChatAndPingShortcuts", "showMapPingsOnBattlefield", "showMapPingsOnMinimap", "showPlayerChatInGame" -> GamePage.GAMEPLAY
         else -> GamePage.ADVANCED
     }
 

@@ -22,7 +22,7 @@ internal class AndroidGameContent(
 ) {
     private val scenarios = maps.map { map -> Scenario(map.id, map.title, when {
         map.id.startsWith("maps/skirmish/") -> ScenarioKind.SKIRMISH
-        map.id.startsWith("maps/challenge/") -> ScenarioKind.CHALLENGE
+        map.id.startsWith("maps/challenge/") || map.id.startsWith("maps/survival/") -> ScenarioKind.CHALLENGE
         map.id.startsWith("maps/sandbox/") -> ScenarioKind.SANDBOX
         else -> ScenarioKind.CAMPAIGN
     }, map.id) }

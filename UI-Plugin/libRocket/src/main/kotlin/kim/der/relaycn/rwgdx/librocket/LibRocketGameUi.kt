@@ -4,6 +4,7 @@ import com.badlogic.gdx.Application
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import kim.der.relaycn.rwframework.ui.*
+import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
 import java.io.File
 import java.util.Properties
 
@@ -16,7 +17,8 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     private var paused = false
     private var closed = false
     private val strings = Properties()
-    private val expressions = Regex("\\$\\{([^}]+)}")
+    private val expressions = Regex("\\$\\{([^}]+)\\}")
+    private lateinit var bindings: OriginalKeyBindings
     private lateinit var interpreter: OriginalGameScripts
     private val scripts = ArrayDeque<String>()
     /** 菜单需要宿主在界面下方绘制原版背景地图。 */
@@ -30,6 +32,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
             "libRocket requires the original desktop rocketConnector JNI library; Android is not supported"
         }
         this.client = client; this.host = host; state = client.snapshot()
+        bindings = OriginalKeyBindings(client, host, this)
         interpreter = OriginalGameScripts(client, this, ::invoke) { message -> host.post(Runnable { Gdx.app.error("libRocket", message) }) }
         // 与引擎共用安装目录中的原版资源，避免插件另带一份字体、文档和地图。
         val resources = File(".").canonicalFile
@@ -39,6 +42,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         File(resources, "assets/translations/Strings.properties").inputStream().use { strings.load(it) }
         val chinese = File(resources, "assets/translations/Strings_zh_cn.properties")
         if (chinese.isFile) chinese.inputStream().use { strings.load(it) }
+        strings.setProperty("menus.settings.option.sendReports", kim.der.relaycn.rwgdx.host.CrashReporting.LABEL)
         val native = try { NativeRocket(resources) } catch (failure: LinkageError) {
             throw IllegalStateException("libRocket cannot load the original rocketConnector native library. Configure java.library.path for this desktop architecture.", failure)
         }
@@ -96,7 +100,10 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         "getVersionName" -> "1.15"
         "fullVersionOnlyStyle" -> ""
         "onShowNewScreen" -> Gdx.input.setOnscreenKeyboardVisible(false)
-        "exit", "askQuitGame" -> host.requestExit()
+        "showKeyBinding" -> bindings.show()
+        "selectKey" -> bindings.select(args)
+        "exit" -> host.requestExit()
+        "askQuitGame" -> if (state.phase == GamePhase.PAUSED) submit(GameCommand.ResumeGame) else host.requestExit()
         "resumeNonMenu", "resume" -> submit(GameCommand.ResumeGame)
         "back", "backOrClose" -> rocket?.backToLastDocument()
         "open", "openAfterHelpPopup", "openIfNotDemo", "delayedOpenNoHistory" -> openDocument(args.first() as String)
@@ -116,11 +123,22 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     }
 
     /** 在文档可用后通知解释器初始化对应页面。 */
-    override fun documentLoaded(path: String) = interpreter.documentLoaded(path)
+    override fun documentLoaded(path: String) {
+        bindings.reset()
+        interpreter.documentLoaded(path)
+    }
     /** 按经过的秒数推进原版菜单脚本。 */
     override fun update(deltaSeconds: Float) = interpreter.update(deltaSeconds)
-    /** 记录最新游戏阶段，供菜单渲染和输入分发使用。 */
-    override fun onSnapshot(snapshot: GameSnapshot) { state = snapshot }
+    /** 暂停时重新计算原版“继续”按钮，清除开局前的选图历史。 */
+    override fun onSnapshot(snapshot: GameSnapshot) {
+        val enteringPause = state.phase != GamePhase.PAUSED && snapshot.phase == GamePhase.PAUSED
+        state = snapshot
+        if (enteringPause) {
+            scripts.clear()
+            openDocument("mainMenu.rml")
+            rocket?.clearHistory()
+        }
+    }
     /** 将游戏错误写入 libRocket 日志，忽略其他事件。 */
     override fun onEvent(event: GameEvent) {
         if (event is GameEvent.Error) Gdx.app.error("libRocket", event.message)
@@ -132,6 +150,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     /** 菜单处于活动状态时绘制一帧，帧后执行排队脚本，超过 100 条时报告事件循环异常。 */
     override fun render(deltaSeconds: Float) {
         if (!closed && !paused && state.phase != GamePhase.PLAYING) {
+            update(deltaSeconds)
             rocket?.frame(deltaSeconds)
             var count = 0
             while (scripts.isNotEmpty()) { check(count++ < 100) { "Original UI event loop" }; execute(scripts.removeFirst()) }
@@ -147,6 +166,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
             }
             return false
         }
+        if (event is UiInput.KeyDown && bindings.keyDown(event.keyCode)) return true
         val modifiers = (if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) 2 else 0) or
             (if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) 1 else 0) or
             (if (Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.ALT_RIGHT)) 4 else 0)
@@ -170,6 +190,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     override fun close() {
         if (closed) return
         closed = true
+        if (::bindings.isInitialized) bindings.reset()
         rocket?.close(); rocket = null
     }
 }

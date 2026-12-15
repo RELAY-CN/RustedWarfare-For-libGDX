@@ -35,8 +35,7 @@ class AndroidGameClient(
     private var running = false
     private var paused = false
     private var chatHistory = ""
-    private val settingIds = listOf("masterVolume", "musicVolume", "gameVolume", "enableSounds", "showFps", "mouseSupport", "keyboardSupport", "scrollSpeed", "aiDifficulty")
-    private val booleanSettings = setOf("enableSounds", "showFps", "mouseSupport", "keyboardSupport")
+    private val reporting = CrashReporting(AndroidPluginStorage(activity))
     private val singlePlayerMaps = buildList {
         fun scan(path: String) {
             activity.assets.list(path).orEmpty().sorted().forEach { name ->
@@ -152,7 +151,12 @@ class AndroidGameClient(
                 } catch (failure: Exception) { engine.bN.aiDifficulty = previous; throw failure }
             }
             GameCommand.PauseGame -> { check(running) { "没有游戏可暂停" }; view.onParentPause(); paused = true }
-            GameCommand.ResumeGame -> { check(running) { "没有游戏可恢复" }; engine.a(activity, view, false); paused = false }
+            GameCommand.ResumeGame -> {
+                check(running) { "没有游戏可恢复" }
+                engine.a(activity, view, false)
+                view.onParentResume()
+                paused = false
+            }
             is GameCommand.LeaveGame -> {
                 cancelJoin(command.reason); net.b(command.reason); engine.C()
                 running = false; paused = false; view.clearTouches()
@@ -247,16 +251,10 @@ class AndroidGameClient(
     }
 
     /** 校验设置并保存旧值，返回可提交和回滚的事务，准备阶段不写入设置。 */
-    override fun prepareSettings(values: Map<String, String>): SettingsTransaction {
-        values.forEach { (key, value) ->
-            require(key in settingIds) { "不支持的设置: $key" }
-            require(when {
-                key in booleanSettings -> value == "true" || value == "false"
-                key == "aiDifficulty" -> value.toIntOrNull()?.let { it in -2..3 } == true
-                key == "scrollSpeed" -> value.toFloatOrNull()?.let { it.isFinite() && it > 0f } == true
-                else -> value.toFloatOrNull()?.let { it.isFinite() && it in 0f..1f } == true
-            }) { "无效设置值: $key" }
-        }
+    override fun prepareSettings(values: Map<String, String>) = reporting.prepare(values, ::prepareEngineSettings)
+
+    private fun prepareEngineSettings(values: Map<String, String>): SettingsTransaction {
+        EngineSettings.validate(EngineSettings.common, values)
         val old = values.keys.associateWith { engine.bN.getValueDynamic(it) }
         fun write(settings: Map<String, String?>) {
             settings.forEach { (key, value) -> check(engine.bN.setValueDynamic(key, value)) { "设置失败: $key" } }
@@ -395,10 +393,9 @@ class AndroidGameClient(
             RoomSnapshot(net.D, RoomOptions(mapId, config.c, config.h, config.d, config.g, config.f, config.i, config.l),
                 players, canStartRoom(net))
         } else null
-        val settings = settingIds.map { id -> GameSetting(id, id, engine.bN.getValueDynamic(id) ?: "",
-            if (id in booleanSettings) SettingKind.BOOLEAN else SettingKind.NUMBER) }
+        val settings = EngineSettings.common.map { id -> EngineSettings.setting(id, engine.bN.getValueDynamic(id)) }
         val maps = if (room == null) singlePlayerMaps else roomMaps
-        val next = GameSnapshot(phase, net.y ?: "Player", room, maps, settings, running)
+        val next = GameSnapshot(phase, net.y ?: "Player", room, maps, settings + reporting.setting, running)
         if (next != state) { state = next; listeners.forEach { it.onSnapshot(next) } }
         // 原版聊天队列为包私有；读取公开文本快照，避免反射或唤起旧版 UI。
         val messages = net.aE.a()

@@ -23,7 +23,10 @@ import java.io.File
 import java.util.concurrent.CompletableFuture
 
 /** 在桌面窗口内驱动原版引擎，管理渲染、音频、插件和游戏输入的生命周期。 */
-class DesktopGameApplication : ApplicationAdapter(), UiHost {
+class DesktopGameApplication(
+    private val owner: GuardedApplication? = null,
+    private var onLoading: ((String) -> Unit)? = null
+) : ApplicationAdapter(), UiHost {
     private lateinit var application: Application
     private lateinit var engine: l
     private lateinit var view: DesktopGameView
@@ -43,12 +46,16 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
     override val width get() = Gdx.graphics.width
     /** 当前窗口的 libGDX 布局高度。 */
     override val height get() = Gdx.graphics.height
+    // 远程会话可能没有物理显示器，此时 LWJGL 无法读取 PPI，按窗口像素比布局。
     /** 桌面界面计算布局缩放时使用的显示密度。 */
-    override val density get() = Gdx.graphics.density
+    override val density get() = if (org.lwjgl.glfw.GLFW.glfwGetPrimaryMonitor() == 0L)
+        Gdx.graphics.backBufferWidth.toFloat() / width.coerceAtLeast(1) else Gdx.graphics.density
     /** 把任务投递给创建此宿主的应用，排队前和执行前均检查宿主是否已释放。 */
     override fun post(action: Runnable) {
         // Gdx.app 可指向后续宿主，旧连接与输入回调必须留在发起它们的应用。
-        if (!disposed) application.postRunnable { if (!disposed) action.run() }
+        if (!disposed) application.postRunnable {
+            if (!disposed) owner?.guarded(action) ?: action.run()
+        }
     }
     /** 请求创建此宿主的桌面应用退出。 */
     override fun requestExit() = application.exit()
@@ -92,6 +99,7 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
             override fun a(message: String, loading: Boolean) = emit(GameEvent.Loading(message))
             override fun a(failure: Throwable) = emit(GameEvent.Error(failure.toString()))
         })
+        engine.bQ.sendReports = false
         val menu = object : g() {
             override fun c(option: Int) = d(option)
             override fun d(option: Int) {
@@ -103,6 +111,7 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
         view = DesktopGameView(menu)
         engine.a(null, view, true)
         client = DesktopGameClient(engine, view, this)
+        onLoading?.invoke("正在加载界面插件")
         pluginLoader = DesktopPluginLoader(DesktopPluginLoader.directory())
         val uiId = System.getProperty("rw.ui", "rmlui")
         plugins = GdxPlugins(client, this, object : UiAssets {
@@ -114,7 +123,7 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
         if (uiId == "librocket") DesktopNativeLibraries.initializeLibRocket(pluginLoader.loader)
         ui = GameUiController(plugins.client, this)
         ui.replace(plugins.createUi(uiId))
-        Gdx.input.inputProcessor = object : InputAdapter() {
+        val input = object : InputAdapter() {
             override fun keyDown(keycode: Int) = input(UiInput.KeyDown(keycode)) {
                 if (gameKeys.add(keycode)) engine.b(keycode, true)
             }
@@ -144,7 +153,9 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
                 return true
             }
         }
+        Gdx.input.inputProcessor = owner?.protect(input) ?: input
         resize(width, height)
+        onLoading = null
     }
     private fun movePointer(x: Int, y: Int) {
         pointerX = x.toFloat(); pointerY = y.toFloat()
@@ -158,6 +169,7 @@ class DesktopGameApplication : ApplicationAdapter(), UiHost {
         gameButtons.clear()
     }
     private fun emit(event: GameEvent) {
+        if (event is GameEvent.Loading) onLoading?.invoke(event.message)
         if (::client.isInitialized) post(Runnable { client.emit(event) })
         else Gdx.app.log("RustedWarfare", event.toString())
     }

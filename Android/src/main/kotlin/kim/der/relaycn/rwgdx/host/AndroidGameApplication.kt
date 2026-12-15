@@ -1,9 +1,9 @@
 package kim.der.relaycn.rwgdx.host
 
-import com.badlogic.gdx.ApplicationAdapter
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import com.badlogic.gdx.InputAdapter
+import com.badlogic.gdx.utils.ScreenUtils
 import android.view.KeyEvent
 import android.os.Build
 import com.corrodinggames.rts.gameFramework.k
@@ -21,7 +21,7 @@ class AndroidGameApplication(
     private val uiId: String,
     private val protocolId: String?,
     private val clientFactory: (k, RwGdxActivity, AndroidGameView, UiHost) -> AndroidGameClient
-) : ApplicationAdapter(), UiHost {
+) : GuardedApplication(), UiHost {
     private lateinit var engine: k
     private lateinit var renderer: AndroidEngineRenderer
     private lateinit var ui: GameUiController
@@ -41,14 +41,7 @@ class AndroidGameApplication(
     override val density get() = Gdx.graphics.density
 
     /** 先加载插件，再取得运行时并挂接视图和输入。加载器初始化失败时交由 Activity 显示错误。 */
-    override fun create() {
-        try { initializeHost() } catch (failure: Throwable) {
-            try { dispose() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
-            throw failure
-        }
-    }
-
-    private fun initializeHost() {
+    override fun createGame() {
         // AndroidApplication 需要已初始化的后端处理 finish，即使插件在开局前失效。
         val loader = try {
             AndroidPluginLoader(activity, uiId, protocolId).loader
@@ -60,6 +53,7 @@ class AndroidGameApplication(
         runtime = AndroidEngineRuntime.acquire(activity, rendererFactory)
         renderer = runtime.renderer
         engine = runtime.engine
+        engine.bN.sendReports = false
         Gdx.app.log("RustedWarfare", "libGDX audio active: ${Gdx.audio.javaClass.name}")
         // 原版地图提示使用引擎 Context 创建窗口，必须绑定当前 Activity。
         k.c(activity)
@@ -78,7 +72,7 @@ class AndroidGameApplication(
         ui = GameUiController(plugins.client, this)
         ui.replace(plugins.createUi(uiId))
         Gdx.input.setCatchKey(Input.Keys.BACK, true)
-        Gdx.input.inputProcessor = object : InputAdapter() {
+        Gdx.input.inputProcessor = protect(object : InputAdapter() {
             override fun keyDown(keycode: Int): Boolean {
                 if (ui.input(UiInput.KeyDown(keycode))) return true
                 engineKeys.add(keycode)
@@ -111,7 +105,7 @@ class AndroidGameApplication(
                 return true
             }
             override fun touchCancelled(x: Int, y: Int, pointer: Int, button: Int) = touchUp(x, y, pointer, button)
-        }
+        })
         resize(width,height)
     }
 
@@ -131,22 +125,26 @@ class AndroidGameApplication(
     }
 
     /** 引擎就绪且宽高均为正值时，同步画布、引擎和已挂载的界面。 */
-    override fun resize(width: Int, height: Int) {
+    override fun resizeGame(width: Int, height: Int) {
         if (!::engine.isInitialized || width <= 0 || height <= 0) return
         renderer.resize(width,height)
         engine.a(width,height)
         if (::ui.isInitialized) ui.resize(width,height)
     }
     /** 单帧最多推进 0.25 秒。单机暂停时停止模拟，联网暂停时仍同步房间状态。 */
-    override fun render() {
+    override fun renderGame() {
         if (suspended || disposed) return
         val delta = Gdx.graphics.deltaTime.coerceIn(0f,0.25f)
         plugins.beforeFrame(delta)
         renderer.beginFrame()
         try {
             // 单机暂停停止模拟；联网菜单仍需推进协议和服务器同步。
-            if (plugins.client.snapshot().phase != GamePhase.PAUSED || engine.bU.C)
+            if (plugins.client.snapshot().phase != GamePhase.PAUSED || engine.bU.C) {
                 engine.a(delta * 60f,(delta * 1000f).toInt())
+            } else {
+                // 暂停后引擎不再重绘背景，清掉上一帧的半透明菜单。
+                ScreenUtils.clear(0.06f, 0.09f, 0.12f, 1f)
+            }
         } finally { renderer.endFrame() }
         client.refresh()
         plugins.afterFrame(delta)
@@ -158,19 +156,19 @@ class AndroidGameApplication(
         engineKeys.clear(); enginePointers.clear(); gameView.clearTouches()
     }
     /** 挂起帧循环，释放引擎按键和触点，并通知视图和界面暂停。 */
-    override fun pause() {
+    override fun pauseGame() {
         suspended = true; releaseInput(); gameView.onParentPause()
         if (::ui.isInitialized) ui.pause()
     }
     /** 仅在宿主已挂起且引擎仍有效时恢复渲染器、视图和界面。 */
-    override fun resume() {
+    override fun resumeGame() {
         if (!::engine.isInitialized || disposed || !suspended) return
         renderer.resume(); gameView.onParentResume(); ui.resume(); suspended = false
     }
     /** 将界面替换排入渲染队列，切换前释放旧界面期间按下的键和触点。 */
     fun replaceUi(next: GameUi) = post(Runnable { releaseInput(); ui.replace(next) })
     /** 把任务排入当前 Activity 对应的 libGDX 渲染队列。 */
-    override fun post(action: Runnable) = activity.postRunnable(action)
+    override fun post(action: Runnable) = activity.postRunnable { guarded(action) }
     /** 显示系统文本输入框，通过渲染队列交付结果，取消时传入 `null`。 */
     override fun requestTextInput(title: String, initialText: String, completed: (String?) -> Unit) {
         Gdx.input.getTextInput(object : Input.TextInputListener {
@@ -181,7 +179,7 @@ class AndroidGameApplication(
     /** 在安卓主线程请求结束当前 Activity。 */
     override fun requestExit() { activity.runOnUiThread { activity.finish() } }
     /** 释放输入、界面、插件和客户端，解除 Activity 与运行时的关联，保留进程内的引擎。 */
-    override fun dispose() {
+    override fun disposeGame() {
         if (disposed) return
         disposed = true
         HostResources.close(

@@ -8,6 +8,8 @@ import com.badlogic.gdx.files.FileHandle
 import com.badlogic.gdx.utils.GdxRuntimeException
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.graphics.GameFonts
+import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
+import kotlin.math.roundToInt
 import kim.der.relaycn.rwgdx.rmlui.RmlNative
 import kim.der.relaycn.rwgdx.rmlui.RmlRenderer
 import java.io.InputStream
@@ -26,6 +28,10 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     private val scripts = ArrayDeque<String>()
     private val translations = Properties()
     private lateinit var interpreter: OriginalGameScripts
+    private lateinit var bindings: OriginalKeyBindings
+    private var minWidth = 0f
+    private var minHeight = 0f
+    private var scale = 1f
     /** 菜单需要宿主在界面下方绘制原版背景地图。 */
     override val showsGameBackground = true
 
@@ -33,10 +39,12 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     override fun attach(client: GameClient, host: UiHost) {
         check(renderer == null)
         this.client = client; this.host = host; state = client.snapshot()
+        bindings = OriginalKeyBindings(client, host, this)
         interpreter = OriginalGameScripts(client, this, ::invoke) { message -> host.post(Runnable { Gdx.app.error("OriginalRmlUi", message) }) }
         resource("translations/Strings.properties").reader("UTF-8").use { translations.load(it) }
         val localized = resource("translations/Strings_zh_cn.properties")
         if (localized.exists()) localized.reader("UTF-8").use { translations.load(it) }
+        translations.setProperty("menus.settings.option.sendReports", kim.der.relaycn.rwgdx.host.CrashReporting.LABEL)
         createContext()
     }
 
@@ -49,8 +57,7 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         renderer = target
         target.resize(host.width.coerceAtLeast(1), host.height.coerceAtLeast(1))
         native = RmlNative.create(target, GameFonts.resolve().readBytes(), host.width.coerceAtLeast(1), host.height.coerceAtLeast(1), host.density.coerceAtLeast(1f))
-        RmlNative.loadDocumentPath(native, document)
-        interpreter.documentLoaded(document)
+        open(document, false)
         drainScripts()
     }
 
@@ -58,20 +65,11 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         val normalized = originalResourcePath(path)
         val bytes = resource(normalized).readBytes()
         if (!normalized.endsWith(".rml") && !normalized.endsWith(".rcss")) return bytes
-        var text = bytes.toString(Charsets.UTF_8)
-        // libRocket 的字体名称映射到已加载的同一字体，保留原文档与样式规则。
-        text = Regex("font-family\\s*:[^;]+;").replace(text, "font-family: Droid Sans Fallback;")
-        if (normalized.endsWith(".rml")) {
-            text = Regex("\\$\\{([^}]+)}").replace(text) { match ->
-                val expression = match.groupValues[1]
-                val value = if (expression.startsWith("i:")) {
-                    checkNotNull(translations.getProperty(expression.removePrefix("i:"))) { "Missing original translation: $expression" }
-                } else interpreter.evaluate(expression)?.toString().orEmpty()
-                escape(value)
-            }
-            // 隐藏的原版地图模板不是图片资源，列表由 typed 地图快照填充。
-            text = text.replace("src=\"_IMG_\"", "")
-            text = Regex("<body(?![^>]*\\bid=)").replace(text, "<body id=\"body\"")
+        val source = bytes.toString(Charsets.UTF_8)
+        val text = if (normalized.endsWith(".rcss")) originalStyle(source) else originalDocument(source) { expression ->
+            if (expression.startsWith("i:")) {
+                checkNotNull(translations.getProperty(expression.removePrefix("i:"))) { "Missing original translation: $expression" }
+            } else interpreter.evaluate(expression)?.toString().orEmpty()
         }
         return text.toByteArray(Charsets.UTF_8)
     }
@@ -96,12 +94,21 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         "fullVersionOnlyStyle" -> ""
         "open", "openAfterHelpPopup", "openIfNotDemo" -> { open(args.first() as String); null }
         "delayedOpenNoHistory" -> { open(args.first() as String, false); null }
-        "backOrClose", "back" -> { if (history.isNotEmpty()) open(history.removeLast(), false) else open("mainMenu.rml", false); null }
-        "exit", "askQuitGame" -> { host.requestExit(); null }
+        "backOrClose", "back" -> {
+            open(history.lastOrNull() ?: "mainMenu.rml", false)
+            history.removeLastOrNull()
+            null
+        }
+        "showKeyBinding" -> bindings.show()
+        "selectKey" -> bindings.select(args)
+        "exit" -> host.requestExit()
+        "askQuitGame" -> if (state.phase == GamePhase.PAUSED) submit(GameCommand.ResumeGame) else host.requestExit()
         "resumeNonMenu", "resume" -> { submit(GameCommand.ResumeGame); null }
         "setPageMinWidthAndHeight" -> {
             require(args.size == 2 && args.all { it is Double && it > 0 })
-            RmlNative.setAttribute(native, "body", "style", "max-width: 100%; max-height: 100%;")
+            minWidth = (args[0] as Double).toFloat()
+            minHeight = (args[1] as Double).toFloat()
+            resize(host.width, host.height)
             null
         }
         "onShowNewScreen" -> { Gdx.input.setOnscreenKeyboardVisible(false); null }
@@ -111,10 +118,15 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     private fun open(path: String, remember: Boolean = true) {
         require(!path.contains("..") && !path.contains(':') && !path.startsWith('/')) { "Invalid original document: $path" }
         val next = if (path.startsWith("gui/")) path else "gui/$path"
-        if (remember) history.addLast(document)
         scripts.clear()
-        document = next
         RmlNative.loadDocumentPath(native, next)
+        if (remember) history.addLast(document)
+        document = next
+        bindings.reset()
+        // 没有声明最小尺寸的菜单也需要容纳原版居中标题和底部按钮。
+        minWidth = 800f
+        minHeight = 600f
+        resize(host.width, host.height)
         interpreter.documentLoaded(next)
     }
 
@@ -125,7 +137,11 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     /** 按元素 ID 更新当前原生文档中的指定属性。 */
     override fun setAttribute(elementId: String, name: String, value: String) = RmlNative.setAttribute(native, elementId, name, value)
     /** 读取元素内部的 RML 标记，找不到元素时返回 `null`。 */
-    override fun getInnerRml(elementId: String) = RmlNative.getInnerRml(native, elementId)
+    override fun getInnerRml(elementId: String): String? {
+        val markup = RmlNative.getInnerRml(native, elementId) ?: return null
+        // 隐藏模板不发起图片请求，交给共用脚本填充时恢复原始字段。
+        return if (elementId == "mapTemplateHolder") mapTemplate(markup) else markup
+    }
     /** 用给定的 RML 标记替换目标元素的子内容。 */
     override fun setInnerRml(elementId: String, rml: String) = RmlNative.setInnerRml(native, elementId, rml)
 
@@ -141,8 +157,15 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         if (result is CommandResult.Rejected) Gdx.app.error("OriginalRmlUi", result.message)
     }
 
-    /** 保存最新游戏阶段，供渲染和输入分发判断菜单是否可用。 */
-    override fun onSnapshot(snapshot: GameSnapshot) { state = snapshot }
+    /** 暂停时重新计算原版“继续”按钮，清除开局前的选图历史。 */
+    override fun onSnapshot(snapshot: GameSnapshot) {
+        val enteringPause = state.phase != GamePhase.PAUSED && snapshot.phase == GamePhase.PAUSED
+        state = snapshot
+        if (enteringPause) {
+            history.clear()
+            open("mainMenu.rml", false)
+        }
+    }
     /** 将游戏错误写入宿主日志，忽略其他事件。 */
     override fun onEvent(event: GameEvent) {
         if (event is GameEvent.Error) Gdx.app.error("OriginalRmlUi", event.message)
@@ -150,9 +173,16 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     /** 原生上下文有效且宽高均为正值时，同步渲染器和文档的布局尺寸。 */
     override fun resize(width: Int, height: Int) {
         if (native == 0L || width <= 0 || height <= 0) return
-        renderer!!.resize(width, height)
-        RmlNative.resize(native, width, height, host.density.coerceAtLeast(1f))
+        val density = host.density.coerceAtLeast(1f)
+        val base = if (Gdx.app.type == Application.ApplicationType.Android) 1f / density else 1f
+        scale = maxOf(base, minWidth / width, minHeight / height)
+        val w = (width * scale).roundToInt()
+        val h = (height * scale).roundToInt()
+        renderer!!.resize(w, h)
+        RmlNative.resize(native, w, h, density * scale)
     }
+    private fun pointer(x: Int, y: Int) =
+        RmlNative.pointerMove(native, (x * scale).toInt(), (y * scale).toInt())
     /** 菜单可见且上下文可用时更新解释器，在原生绘制前后分别执行排队的脚本。 */
     override fun render(deltaSeconds: Float) {
         if (paused || native == 0L || state.phase == GamePhase.PLAYING) return
@@ -168,14 +198,15 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
         if (paused || native == 0L) return false
         val back = event is UiInput.KeyDown && (event.keyCode == Input.Keys.ESCAPE || event.keyCode == Input.Keys.BACK)
         if (state.phase == GamePhase.PLAYING) { if (back) submit(GameCommand.PauseGame); return back }
+        if (event is UiInput.KeyDown && bindings.keyDown(event.keyCode)) return true
         when (event) {
             is UiInput.KeyDown -> if (back) RmlNative.escape(native) else RmlNative.key(native, event.keyCode, true)
             is UiInput.KeyUp -> RmlNative.key(native, event.keyCode, false)
             is UiInput.Character -> RmlNative.text(native, event.value.toString())
-            is UiInput.PointerMove -> RmlNative.pointerMove(native, event.x, event.y)
-            is UiInput.PointerDrag -> if (event.pointer == 0) RmlNative.pointerMove(native, event.x, event.y)
-            is UiInput.PointerDown -> if (event.pointer == 0) { RmlNative.pointerMove(native, event.x, event.y); RmlNative.pointerButton(native, event.button, true) }
-            is UiInput.PointerUp -> if (event.pointer == 0) { RmlNative.pointerMove(native, event.x, event.y); RmlNative.pointerButton(native, event.button, false) }
+            is UiInput.PointerMove -> pointer(event.x, event.y)
+            is UiInput.PointerDrag -> if (event.pointer == 0) pointer(event.x, event.y)
+            is UiInput.PointerDown -> if (event.pointer == 0) { pointer(event.x, event.y); RmlNative.pointerButton(native, event.button, true) }
+            is UiInput.PointerUp -> if (event.pointer == 0) { pointer(event.x, event.y); RmlNative.pointerButton(native, event.button, false) }
             is UiInput.Scroll -> RmlNative.scroll(native, event.x, event.y)
         }
         drainScripts()
@@ -186,12 +217,12 @@ class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     /** 从暂停恢复时销毁旧上下文，清空待执行脚本并重新加载当前文档。 */
     override fun resume() { if (paused) { destroyContext(); scripts.clear(); createContext(); paused = false } }
     private fun destroyContext() {
+        if (::bindings.isInitialized) bindings.reset()
         val old = native; native = 0
         try { if (old != 0L) RmlNative.destroy(old) } finally { renderer?.close(); renderer = null }
     }
     /** 销毁原生上下文和渲染器，清空脚本队列与页面历史。 */
     override fun close() { destroyContext(); scripts.clear(); history.clear() }
-    private fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 }
 
 /** 经指定类加载器读取资源；DexClassLoader 可读取插件 APK 内的非类文件。 */

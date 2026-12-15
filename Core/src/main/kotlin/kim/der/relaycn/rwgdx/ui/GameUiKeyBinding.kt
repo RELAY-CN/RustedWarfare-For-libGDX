@@ -1,10 +1,30 @@
 package kim.der.relaycn.rwgdx.ui
 
+import com.badlogic.gdx.Input.Keys
 import kim.der.relaycn.rwframework.ui.GameContentSnapshot
 import java.util.Locale
 
 /** 文本输入保留平台无关键名，拒绝空键和重复修饰键。 */
 object GameUiKeyBinding {
+    /** 原版按键配置使用名称。标点的显示字符不能直接用于读写配置。 */
+    fun keyName(code: Int): String? = when (code) {
+        Keys.COMMA -> "COMMA"
+        Keys.PERIOD -> "PERIOD"
+        Keys.SLASH -> "SLASH"
+        Keys.BACKSLASH -> "BACKSLASH"
+        Keys.LEFT_BRACKET -> "LEFT_BRACKET"
+        Keys.RIGHT_BRACKET -> "RIGHT_BRACKET"
+        Keys.APOSTROPHE -> "APOSTROPHE"
+        Keys.GRAVE -> "GRAVE"
+        Keys.SEMICOLON -> "SEMICOLON"
+        Keys.MINUS -> "MINUS"
+        Keys.EQUALS -> "EQUALS"
+        Keys.PLUS -> "PLUS"
+        in Keys.NUMPAD_0..Keys.NUMPAD_9 -> "NUMPAD${code - Keys.NUMPAD_0}"
+        Keys.UNKNOWN -> null
+        else -> Keys.toString(code)?.uppercase(Locale.ROOT)?.replace(' ', '_')
+    }
+
     /**
      * 解析以加号分隔的快捷键，忽略大小写和各部分两侧的空白。
      *
