@@ -1,6 +1,7 @@
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.corrodinggames.rts.gameFramework.ac;
 import com.corrodinggames.rts.gameFramework.utility.SlickToAndroidKeycodes;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -25,6 +26,7 @@ import kim.der.relaycn.rwgdx.host.CrashReporting;
 import kim.der.relaycn.rwgdx.ui.GameUiKeyBinding;
 import kim.der.relaycn.rwgdx.host.DesktopGameApplication;
 import kim.der.relaycn.rwgdx.host.DesktopGameClient;
+import kim.der.relaycn.rwgdx.host.DesktopKeyboard;
 import kim.der.relaycn.rwgdx.host.EngineSettings;
 import kotlin.Unit;
 import kotlin.jvm.functions.Function1;
@@ -63,12 +65,53 @@ public final class DesktopLifecycleTest {
     }
 
     private static void keyNamesRoundTrip() throws Exception {
+        var previous = ac.b;
+        try {
+            ac.b = DesktopKeyboard.INSTANCE;
+            check(SlickToAndroidKeycodes.a("CTRL_LEFT") == DesktopKeyboard.INSTANCE.engineCode(Input.Keys.CONTROL_LEFT)
+                    && SlickToAndroidKeycodes.a("CTRL_RIGHT") == DesktopKeyboard.INSTANCE.engineCode(Input.Keys.CONTROL_RIGHT)
+                    && Input.Keys.W == DesktopKeyboard.INSTANCE.engineCode(Input.Keys.W), "对局键码与原版不一致");
+            for (int code = 1; code <= android.view.KeyEvent.a(); code++) {
+                String name = ac.b.c(code, 0);
+                check(code == SlickToAndroidKeycodes.a(name), "原版无法回读 " + code + " / " + name);
+            }
+            for (String name : List.of("UNKNOWN", "WAKEUP")) {
+                try {
+                    DesktopKeyboard.INSTANCE.bindingCode(name);
+                    throw new AssertionError("接受了引擎范围外的按键 " + name);
+                } catch (IllegalArgumentException expected) {
+                    check(expected.getMessage().contains(name), "未报告无效按键名");
+                }
+            }
+            checkSavedKeys();
+        } finally {
+            ac.b = previous;
+        }
+    }
+
+    private static void checkSavedKeys() throws Exception {
+        var controller = new ac();
+        var button = controller.a("Test binding");
+        button.a(Input.Keys.W, 0, 1, true);
+        button.a(0, 1, 0, true);
+        check("ctrl+w,CLEARED".equalsIgnoreCase(controller.a(button)), "原版配置写入了 " + controller.a(button));
         for (int code : new int[]{Input.Keys.A, Input.Keys.COMMA, Input.Keys.PERIOD, Input.Keys.SLASH,
                 Input.Keys.BACKSLASH, Input.Keys.LEFT_BRACKET, Input.Keys.RIGHT_BRACKET, Input.Keys.APOSTROPHE,
                 Input.Keys.GRAVE, Input.Keys.SEMICOLON, Input.Keys.MINUS, Input.Keys.EQUALS, Input.Keys.PLUS,
-                Input.Keys.NUMPAD_0, Input.Keys.NUMPAD_1, Input.Keys.NUMPAD_9}) {
+                Input.Keys.NUMPAD_0, Input.Keys.NUMPAD_1, Input.Keys.NUMPAD_9, Input.Keys.END,
+                Input.Keys.PRINT_SCREEN, Input.Keys.PAUSE, Input.Keys.AT, Input.Keys.NUM_LOCK, Input.Keys.NUMPAD_ADD,
+                Input.Keys.NUMPAD_DIVIDE, Input.Keys.NUMPAD_MULTIPLY, Input.Keys.NUMPAD_SUBTRACT, Input.Keys.NUMPAD_DOT,
+                Input.Keys.NUMPAD_COMMA, Input.Keys.NUMPAD_ENTER, Input.Keys.NUMPAD_EQUALS,
+                Input.Keys.NUMPAD_LEFT_PAREN, Input.Keys.NUMPAD_RIGHT_PAREN}) {
             String name = GameUiKeyBinding.INSTANCE.keyName(code);
-            check(code == SlickToAndroidKeycodes.a(name), "原版未还原按键 " + code + " / " + name);
+            check(code == DesktopKeyboard.INSTANCE.bindingCode(name), "原版未还原按键 " + code + " / " + name);
+            button.a(code, 0, 7, true);
+            String saved = controller.a(button);
+            var expected = button.a(0);
+            button.a(Input.Keys.W, 0, 0, true);
+            button.a(Input.Keys.W, 1, 0, true);
+            controller.a(button.e(), saved);
+            check(expected.a(button.a(0)) && button.a(1).d(), "原版按键配置回读失败 " + name + " / " + saved);
         }
         check(GameUiKeyBinding.INSTANCE.keyName(Input.Keys.UNKNOWN) == null, "未知键不能作为按键名保存");
     }

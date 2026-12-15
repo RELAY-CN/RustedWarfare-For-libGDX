@@ -9,6 +9,7 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import com.badlogic.gdx.InputAdapter
 import com.corrodinggames.rts.appFramework.g
+import com.corrodinggames.rts.gameFramework.ac as InputController
 import com.corrodinggames.rts.gameFramework.l
 import com.corrodinggames.rts.gameFramework.n
 import kim.der.relaycn.rwframework.ui.*
@@ -92,6 +93,7 @@ class DesktopGameApplication(
         music = DesktopMusicFactory()
         com.corrodinggames.rts.gameFramework.a.e.c = sounds
         com.corrodinggames.rts.gameFramework.am.a = music
+        InputController.b = DesktopKeyboard
         l.ck = Point(width, height)
         engine = l.a(ServerContext(), object : n() {
             override fun a(message: String, severity: Int) = emit(GameEvent.Notice("游戏", message))
@@ -125,11 +127,13 @@ class DesktopGameApplication(
         ui.replace(plugins.createUi(uiId))
         val input = object : InputAdapter() {
             override fun keyDown(keycode: Int) = input(UiInput.KeyDown(keycode)) {
-                if (gameKeys.add(keycode)) engine.b(keycode, true)
+                val code = DesktopKeyboard.engineCode(keycode)
+                if (gameKeys.add(code)) engine.b(code, true)
             }
             override fun keyUp(keycode: Int): Boolean {
                 ui.input(UiInput.KeyUp(keycode))
-                if (gameKeys.remove(keycode)) engine.b(keycode, false)
+                val code = DesktopKeyboard.engineCode(keycode)
+                if (gameKeys.remove(code)) engine.b(code, false)
                 return true
             }
             override fun keyTyped(character: Char) = ui.input(UiInput.Character(character))

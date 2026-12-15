@@ -6,7 +6,6 @@ import com.corrodinggames.rts.gameFramework.ac as InputController
 import com.corrodinggames.rts.gameFramework.ad as InputButton
 import com.corrodinggames.rts.gameFramework.ag as KeyboardBinding
 import com.corrodinggames.rts.gameFramework.i.b as EngineMod
-import com.corrodinggames.rts.gameFramework.utility.SlickToAndroidKeycodes
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwframework.ui.GameContentSnapshot.*
 import java.util.UUID
@@ -109,8 +108,7 @@ internal class DesktopGameContent(private val engine: GameEngine) {
                 val button = requireNotNull(buttons().find { it.e() == request.bindingId }) { "按键动作已不存在" }
                 require(request.slot in 0..1) { "无效按键槽位" }
                 val stroke = request.stroke
-                val code = stroke?.let { SlickToAndroidKeycodes.a(it.key) } ?: 0
-                require(stroke == null || code != 0) { "未知按键" }
+                val code = stroke?.let { DesktopKeyboard.bindingCode(it.key) } ?: 0
                 val mask = (if (stroke?.control == true) 1 else 0) or (if (stroke?.shift == true) 2 else 0) or (if (stroke?.alt == true) 4 else 0)
                 val previous = ArrayList(button.c)
                 button.a(code, request.slot, mask, true)

@@ -20,7 +20,22 @@ object GameUiKeyBinding {
         Keys.MINUS -> "MINUS"
         Keys.EQUALS -> "EQUALS"
         Keys.PLUS -> "PLUS"
+        Keys.AT -> "AT"
+        Keys.END -> "MOVE_END"
+        Keys.PRINT_SCREEN -> "SYSRQ"
+        Keys.PAUSE -> "BREAK"
+        Keys.NUM_LOCK -> "NUMPADLOCK"
         in Keys.NUMPAD_0..Keys.NUMPAD_9 -> "NUMPAD${code - Keys.NUMPAD_0}"
+        Keys.NUMPAD_DIVIDE -> "NUMPADDIVIDE"
+        Keys.NUMPAD_MULTIPLY -> "NUMPADMULTIPLY"
+        Keys.NUMPAD_SUBTRACT -> "NUMPADSUBTRACT"
+        Keys.NUMPAD_ADD -> "NUMPADADD"
+        Keys.NUMPAD_DOT -> "NUMPADDOT"
+        Keys.NUMPAD_COMMA -> "NUMPADCOMMA"
+        Keys.NUMPAD_ENTER -> "NUMPADENTER"
+        Keys.NUMPAD_EQUALS -> "NUMPADEQUALS"
+        Keys.NUMPAD_LEFT_PAREN -> "NUMPADLEFT_PAREN"
+        Keys.NUMPAD_RIGHT_PAREN -> "NUMPADRIGHT_PAREN"
         Keys.UNKNOWN -> null
         else -> Keys.toString(code)?.uppercase(Locale.ROOT)?.replace(' ', '_')
     }
