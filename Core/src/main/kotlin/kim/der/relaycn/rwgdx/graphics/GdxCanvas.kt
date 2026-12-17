@@ -172,7 +172,8 @@ class GdxCanvas(val target: GdxImage? = null) : AutoCloseable {
         val f = font(paint)
         val shift = when(paint.align) { GdxPaint.Align.LEFT -> 0f; GdxPaint.Align.CENTER -> measureText(text,paint)/2; GdxPaint.Align.RIGHT -> measureText(text,paint) }
         useShader(null); prepare(paint); f.color = color(paint.color)
-        f.draw(batch, text, x-shift, baseline-f.lineHeight)
+        // flip 字体从大写字形顶部起绘，行距还包含升降部留白，不能用于换算基线。
+        f.draw(batch, text, x - shift, baseline - f.capHeight)
     }
     private fun shape(paint: GdxPaint, action: (ShapeRenderer) -> Unit) {
         // ShapeRenderer 使用独立程序，后续普通批次不能继续继承图片 shader。

@@ -21,8 +21,8 @@ class AndroidEngineRuntime private constructor(context: Context, val renderer: A
 
     init {
         try {
-            // 唯一帧驱动来自 libGDX，不允许原版另建游戏线程。
-            k.aT = true
+            // aY 单独关闭原版游戏线程。aT 会同时切换为桌面输入，导致触屏无法确认建造。
+            k.aY = true
             k.be = renderer.renderer
             com.corrodinggames.rts.gameFramework.a.e.c = sounds
             com.corrodinggames.rts.gameFramework.ax.a = music

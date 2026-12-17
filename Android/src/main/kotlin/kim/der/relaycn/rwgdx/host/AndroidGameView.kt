@@ -15,13 +15,22 @@ class AndroidGameView(private val resize: () -> Unit, private val canvas: () -> 
     private var surface = true
     private var acquiredCanvas: l? = null
 
+    /** 只有已接受的按下才能产生后续移动，失焦或超出容量的手指不会重新激活。 */
+    fun hasPointer(id: Int) = id in pointers
+
     /** 按非负指针 ID 更新或移除触点，达到容量后忽略新增触点，已有触点仍可移动。 */
     fun pointer(id: Int, x: Float, y: Float, down: Boolean) {
         require(id >= 0)
         if (down) {
             if (id !in pointers && pointers.size >= touch.b.size) return
             pointers[id] = x to y
-        } else pointers.remove(id)
+        } else {
+            if (pointers.remove(id) == null) return
+            if (pointers.isEmpty()) {
+                touch.b[0] = x
+                touch.c[0] = y
+            }
+        }
         publishTouch()
     }
 
@@ -29,15 +38,15 @@ class AndroidGameView(private val resize: () -> Unit, private val canvas: () -> 
     fun clearTouches() { pointers.clear(); publishTouch(); touch.p = false; touch.q = 0 }
 
     private fun publishTouch() {
-        // ep.a 重置单点的缓存；再填充稠密数组，避免 pointer id 直接充当数组下标。
-        val first = pointers.values.firstOrNull()
-        touch.a(first?.first ?: touch.b[0], first?.second ?: touch.c[0], first != null)
+        // 原版 eq.a(x,y,down) 会写入鼠标次键。触屏只发布引擎逐帧读取的触点数组。
+        touch.n = pointers.isNotEmpty()
         touch.a = pointers.size
         pointers.entries.forEachIndexed { index, entry ->
             touch.b[index] = entry.value.first
             touch.c[index] = entry.value.second
         }
-        if (pointers.isNotEmpty()) { touch.q = pointers.size; touch.p = true }
+        // p/q 由引擎在帧尾复位，保留同一帧内已经抬起的轻触。
+        if (touch.n) { touch.q = touch.a; touch.p = true }
     }
 
     /** 返回原版引擎读取的可变触摸对象，后续输入会原地更新它。 */

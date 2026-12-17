@@ -5,6 +5,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import kim.der.relaycn.rwframework.ui.CommandResult;
 import kim.der.relaycn.rwgdx.host.AndroidGameClient;
+import kim.der.relaycn.rwgdx.host.AndroidGameView;
 import kim.der.relaycn.rwgdx.plugin.HostResources;
 import kotlin.Unit;
 import kotlin.jvm.functions.Function1;
@@ -17,7 +18,33 @@ public final class AndroidGameClientTest {
             cleanupContinuesAfterFailures(failSocket);
         }
         repeatedFailureStillReleasesRemainingResources();
-        System.out.println("PASS: 3 Android client/resource cleanup checks");
+        touchSnapshotPreservesTapAndMultitouch();
+        System.out.println("PASS: Android client cleanup and touch input");
+    }
+
+    private static void touchSnapshotPreservesTapAndMultitouch() {
+        var view = new AndroidGameView(() -> Unit.INSTANCE, () -> null);
+        var touch = view.getCurrTouchPoint();
+        view.pointer(5, 60, 80, true);
+        check(touch.n && touch.p && touch.q == 1 && touch.b[0] == 60, "触屏按下状态丢失");
+        view.pointer(8, 140, 90, true);
+        check(touch.q == 2 && touch.b[1] == 140, "第二个触点丢失");
+        view.pointer(5, 61, 80, false);
+        check(touch.q == 1 && touch.b[0] == 140, "抬指后未压紧触点");
+        view.pointer(8, 142, 95, false);
+        check(!touch.n && touch.p && touch.b[0] == 142 && touch.c[0] == 95, "同帧轻触被抹掉或抬指坐标过期");
+        view.clearTouches();
+        check(!touch.n && !touch.p && touch.a == 0 && touch.q == 0, "暂停后仍有按下状态");
+        for (int i = 0; i < touch.b.length; i++) view.pointer(i, i, i, true);
+        view.pointer(100, 800, 900, true);
+        check(!view.hasPointer(100) && view.hasPointer(0), "已满时不能接收额外触点的拖动");
+        view.pointer(100, 800, 900, false);
+        view.pointer(0, 50, 51, true);
+        check(touch.a == touch.b.length && touch.b[0] == 50, "触点满时应只更新已接受的手指");
+        view.onParentWindowFocusChanged(false);
+        check(!view.hasPointer(0), "失焦后仍在向引擎传递拖动");
+        view.pointer(0, 1, 2, false);
+        check(!touch.p && touch.q == 0 && touch.b[0] == 50, "失焦后的抬指不应形成新轻触");
     }
 
     private static void repeatedFailureStillReleasesRemainingResources() {

@@ -31,7 +31,6 @@ class AndroidGameApplication(
     private val gameView = AndroidGameView({ resize(width, height) }, { renderer.renderer.c() })
     private var suspended = false
     private var disposed = false
-    private val enginePointers = mutableSetOf<Int>()
     private val engineKeys = mutableSetOf<Int>()
     /** 当前 libGDX 绘制区域的宽度，供视图和界面布局使用。 */
     override val width get() = Gdx.graphics.width
@@ -89,18 +88,17 @@ class AndroidGameApplication(
             override fun keyTyped(character: Char) = ui.input(UiInput.Character(character))
             override fun touchDown(x: Int, y: Int, pointer: Int, button: Int): Boolean {
                 if (!ui.input(UiInput.PointerDown(x,y,pointer,button))) {
-                    enginePointers.add(pointer)
                     gameView.pointer(pointer,x.toFloat(),y.toFloat(),true)
                 }
                 return true
             }
             override fun touchDragged(x: Int, y: Int, pointer: Int): Boolean {
-                if (pointer in enginePointers) gameView.pointer(pointer,x.toFloat(),y.toFloat(),true)
+                if (gameView.hasPointer(pointer)) gameView.pointer(pointer,x.toFloat(),y.toFloat(),true)
                 else ui.input(UiInput.PointerDrag(x,y,pointer))
                 return true
             }
             override fun touchUp(x: Int, y: Int, pointer: Int, button: Int): Boolean {
-                if (enginePointers.remove(pointer)) gameView.pointer(pointer,x.toFloat(),y.toFloat(),false)
+                if (gameView.hasPointer(pointer)) gameView.pointer(pointer,x.toFloat(),y.toFloat(),false)
                 else ui.input(UiInput.PointerUp(x,y,pointer,button))
                 return true
             }
@@ -139,7 +137,7 @@ class AndroidGameApplication(
         renderer.beginFrame()
         try {
             // 单机暂停停止模拟；联网菜单仍需推进协议和服务器同步。
-            if (plugins.client.snapshot().phase != GamePhase.PAUSED || engine.bU.C) {
+            if (plugins.client.snapshot().phase != GamePhase.PAUSED || engine.bU.C && !engine.bU.G) {
                 engine.a(delta * 60f,(delta * 1000f).toInt())
             } else {
                 // 暂停后引擎不再重绘背景，清掉上一帧的半透明菜单。
@@ -153,7 +151,7 @@ class AndroidGameApplication(
     }
     private fun releaseInput() {
         if (::engine.isInitialized) engineKeys.forEach { engine.b(it, KeyEvent(KeyEvent.ACTION_UP, it)) }
-        engineKeys.clear(); enginePointers.clear(); gameView.clearTouches()
+        engineKeys.clear(); gameView.clearTouches()
     }
     /** 挂起帧循环，释放引擎按键和触点，并通知视图和界面暂停。 */
     override fun pauseGame() {
