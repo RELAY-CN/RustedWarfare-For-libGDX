@@ -2,7 +2,9 @@
 
 用 libGDX 运行《铁锈战争》1.15 的桌面和 Android 客户端，复用原版游戏逻辑、地图与素材。`UI-Plugin/` 提供五个独立界面模块：libRocket、RmlUi-libRocket、MaterialDesign、HumanInterfaceGuidelines 和 FluentDesign，默认选择 `rmlui`。游戏启动页负责安装和选择外部插件，界面通过 Framework 的 `GameUi`、`GameClient` 和 `GameContent` 接入业务。
 
-默认的 RmlUi 插件在桌面加载原版 RML，在 Android 使用参考原版 1.15 APK 的独立触控界面。Windows x64 已启动五个界面，全部页面和跨端联机仍需逐项验证。
+默认的 RmlUi 插件在桌面加载原版 RML，在 Android 使用参考原版 1.15 APK 的独立触控界面。Windows x64 已启动五个界面。Material、HIG 和 Fluent 已在桌面窗口、窄屏和紧凑横屏下核对导航与联机表单。
+
+Windows x64 与 Android 9 x86-64 模拟器已通过本机 TCP 转发互为房主，使用原版协议验证私有房密码、聊天和开局。候场时房主关房，访客会收到断线提示并可重新加入。已经开局时保留战场，可从暂停菜单离开。公网目录、中转和实体机仍待验证。
 
 ## 运行画面
 
@@ -11,6 +13,8 @@ Linux x86-64 桌面已从 RmlUi 中文菜单进入单人地图 *Bridges Over Lav
 ![Linux 桌面的 Bridges Over Lava 单人对局，可见工程车、建造栏和小地图](docs/images/linux-bridges-over-lava.png)
 
 Android 9 x86-64 模拟器使用 `rmlui` 插件进入战役第一关 *Dividing River*。已验证选图滚动、设置保存、返回键暂停和继续对局，以及退回插件选择页后在同一进程内重新启动。安装包名为 `com.corrodinggames.rts.relaycn.libgdx`。
+
+两端均可从单人游戏进入沙盒编辑器。Android 建造时先选中工程车，点建造栏里的建筑，再点地图预览位置，最后点左下角的勾确认。已在跨端对局中用这套操作建成陆军工厂。
 
 | Android 主菜单 | 遭遇战选图 |
 | --- | --- |
