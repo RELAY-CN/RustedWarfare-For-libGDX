@@ -17,4 +17,13 @@ enum class GameUiLayout(val itemHeight: Float, val gap: Float, val inset: Float)
 
     /** 按舞台逻辑宽度判断是否使用侧栏。Fluent 从 760 起启用，HIG 从 960 起启用。 */
     fun usesSidebar(width: Float): Boolean = this == FLUENT && width >= 760f || this == HIG && width >= 960f
+
+    internal val sidebarWidth get() = if (this == FLUENT) 200f else 220f
+    internal val sidebarGap get() = 20f
+
+    /** 给横排的两个入口各留出约 270 个逻辑单位，其余空间留给间距和滚动条。 */
+    fun pairsActions(width: Float): Boolean {
+        val rail = if (usesSidebar(width)) sidebarWidth + sidebarGap else 0f
+        return width - inset * 2 - rail >= 560f
+    }
 }

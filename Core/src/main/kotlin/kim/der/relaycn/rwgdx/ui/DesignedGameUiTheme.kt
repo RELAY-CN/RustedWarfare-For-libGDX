@@ -5,8 +5,10 @@ import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.NinePatch
 import com.badlogic.gdx.scenes.scene2d.ui.Label
+import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
+import com.badlogic.gdx.scenes.scene2d.utils.Drawable
 import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable
 import com.badlogic.gdx.utils.Align
 
@@ -21,13 +23,13 @@ abstract class DesignedGameUiTheme(
 ) : GameUiTheme {
     /** 主页和子页共享 1100 个舞台单位的内容宽度上限。 */
     override fun contentWidth(home: Boolean) = 1100f
-    /** 主页标题高 76 个舞台单位，子页为 56。 */
-    override fun headingHeight(home: Boolean) = if (home) 76f else 56f
+    /** 横屏也要为下方操作区留足空间。 */
+    override fun headingHeight(home: Boolean) = if (home) 60f else 48f
     /** 将皮肤中的单像素图以主题画布色着色。 */
     override fun background(skin: Skin) = skin.newDrawable("pixel", Color.valueOf(canvas))
     /** 创建左对齐且可换行的标题，主页使用较大的文字缩放比例。 */
     override fun heading(title: String, home: Boolean, skin: Skin) = Label(title, skin).apply {
-        setFontScale(if (home) 1.65f else 1.3f)
+        setFontScale(style.font.data.scaleX * if (home) 1.75f else 1.4f)
         setAlignment(Align.left)
         setWrap(true)
     }
@@ -47,17 +49,31 @@ abstract class DesignedGameUiTheme(
         val rounded = NinePatchDrawable(NinePatch(texture, radius, radius, radius, radius).apply {
             setPadding(16f, 16f, 10f, 10f)
         })
-        skin.get(Label.LabelStyle::class.java).fontColor = Color.valueOf(text)
+        val ink = Color.valueOf(text)
+        val base = Color.valueOf(surface)
+        val active = Color.valueOf(accent)
+        val inverse = Color.valueOf(onAccent)
+        skin.get(Label.LabelStyle::class.java).fontColor = ink
+        skin.get(ScrollPane.ScrollPaneStyle::class.java).vScrollKnob =
+            skin.newDrawable("pixel", base.cpy().lerp(ink, 0.45f)).apply { minWidth = 4f; minHeight = 24f }
         skin.get(TextButton.TextButtonStyle::class.java).apply {
-            fontColor = Color.valueOf(text)
-            up = rounded.tint(Color.valueOf(surface))
-            over = rounded.tint(Color.valueOf(surface).lerp(Color.valueOf(accent), 0.22f))
-            down = rounded.tint(Color.valueOf(accent))
-            checked = down
-            checkedFontColor = Color.valueOf(onAccent)
-            downFontColor = Color.valueOf(onAccent)
-            disabled = rounded.tint(Color.valueOf(surface))
-            disabledFontColor = Color.valueOf(text).lerp(Color.valueOf(surface), 0.45f)
+            fontColor = ink
+            up = rounded.tint(base)
+            over = rounded.tint(base.cpy().lerp(active, 0.13f))
+            down = rounded.tint(base.cpy().lerp(active, 0.30f))
+            focused = rounded.tint(base.cpy().lerp(active, 0.36f))
+            checked = rounded.tint(active)
+            checkedFontColor = inverse
+            checkedFocused = rounded.tint(active.cpy().lerp(inverse, 0.20f))
+            checkedDown = checkedFocused
+            disabled = rounded.tint(base.cpy().lerp(Color.valueOf(canvas), 0.5f))
+            disabledFontColor = ink.cpy().lerp(base, 0.48f)
         }
+        skin.add("accent", active)
+        skin.add("secondary", ink.cpy().lerp(base, 0.30f))
+        skin.add("panel", rounded.tint(base.cpy().lerp(active, 0.11f)), Drawable::class.java)
+        skin.add("rail", rounded.tint(base.cpy().lerp(Color.valueOf(canvas), 0.45f)), Drawable::class.java)
+        skin.add("thumb", rounded, Drawable::class.java)
+        skin.add("off", rounded.tint(base.cpy().lerp(ink, 0.22f)), Drawable::class.java)
     }
 }
