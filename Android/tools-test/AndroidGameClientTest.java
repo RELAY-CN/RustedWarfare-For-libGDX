@@ -1,9 +1,12 @@
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.Socket;
+import java.util.ArrayList;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import kim.der.relaycn.rwframework.ui.CommandResult;
+import kim.der.relaycn.rwframework.ui.GameEvent;
+import com.corrodinggames.rts.gameFramework.j.RoomChat;
 import kim.der.relaycn.rwgdx.host.AndroidGameClient;
 import kim.der.relaycn.rwgdx.host.AndroidGameView;
 import kim.der.relaycn.rwgdx.plugin.HostResources;
@@ -19,7 +22,30 @@ public final class AndroidGameClientTest {
         }
         repeatedFailureStillReleasesRemainingResources();
         touchSnapshotPreservesTapAndMultitouch();
-        System.out.println("PASS: Android client cleanup and touch input");
+        roomChatFollowsEngineQueue();
+        System.out.println("PASS: Android client cleanup, touch input and room chat");
+    }
+
+    private static void roomChatFollowsEngineQueue() {
+        var log = new com.corrodinggames.rts.gameFramework.j.a();
+        var chat = new RoomChat();
+        var events = new ArrayList<GameEvent.Chat>();
+        Function1<GameEvent.Chat, Unit> append = event -> { events.add(event); return Unit.INSTANCE; };
+        log.a(-1, null, "开始", null);
+        log.a(2, "A:B", "第一行\n第二行", null);
+        chat.poll(log, append);
+        chat.poll(log, append);
+        check(events.size() == 2 && new GameEvent.Chat(-1, "系统", "开始", false).equals(events.get(0))
+            && new GameEvent.Chat(2, "A:B", "第一行\n第二行", false).equals(events.get(1)), "聊天顺序、发送者或消息内容丢失");
+        // 原版队列最多保留 45 条，满时连续相同的消息也要各交付一次。
+        for (int i = 0; i < 50; i++) {
+            log.a(2, "玩家", "收到", null);
+            chat.poll(log, append);
+        }
+        check(events.size() == 52, "聊天滚动时丢失新消息或重放了旧记录");
+        for (int i = 0; i < 48; i++) log.a(1, "新房间", String.valueOf(i), null);
+        chat.poll(log, append);
+        check(events.size() == 97 && "3".equals(events.get(52).getMessage()), "游标被淘汰后应继续读取现有队列");
     }
 
     private static void touchSnapshotPreservesTapAndMultitouch() {

@@ -6,9 +6,11 @@ import com.corrodinggames.rts.gameFramework.j.m as MasterServer
 import com.corrodinggames.rts.gameFramework.j.f as ServerEntry
 import com.corrodinggames.rts.appFramework.LevelSelectActivity
 import com.corrodinggames.rts.appFramework.MultiplayerBattleroomActivity
+import com.corrodinggames.rts.appFramework.updateServerPrompt
 import com.corrodinggames.rts.game.p as Player
 import com.corrodinggames.rts.gameFramework.k
 import com.corrodinggames.rts.gameFramework.j.ae
+import com.corrodinggames.rts.gameFramework.j.RoomChat
 import com.corrodinggames.rts.gameFramework.j.at
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwframework.plugin.GameSettings
@@ -37,7 +39,7 @@ class AndroidGameClient(
     private var handshakeStarted = false
     private var running = false
     private var paused = false
-    private var chatHistory = ""
+    private val chat = RoomChat()
     private val reporting = CrashReporting(AndroidPluginStorage(activity))
     private val singlePlayerMaps = buildList {
         fun scan(path: String) {
@@ -419,12 +421,17 @@ class AndroidGameClient(
     private fun refreshSnapshot(): String? {
         directory.poll(System.nanoTime())
         val net = engine.bU
+        // 远端断开只从 aO 移除连接。候场时要释放房间，开局后保留原版的断线画面。
+        val disconnected = net.C && !net.D && net.aO.isEmpty()
+        val lobbyDisconnected = disconnected && joinCompletion == null && !net.aY && !running
         if (joinCompletion != null) {
             when {
+                handshakeStarted && (!net.C || disconnected) -> cancelJoin(DISCONNECTED)
                 net.C && net.A != null -> finishJoin(CommandResult.Success)
-                handshakeStarted && !net.C -> cancelJoin("服务器断开连接")
                 System.nanoTime() >= joinDeadline -> cancelJoin("等待入房握手超时")
             }
+        } else if (lobbyDisconnected) {
+            net.b(DISCONNECTED)
         }
         val loadError = if (!closed && net.C && net.aY && !running && !net.be) loadRoomMap(net) else null
         if (running && net.C && !net.aY) { running = false; paused = false }
@@ -447,16 +454,22 @@ class AndroidGameClient(
         val settings = EngineSettings.common.map { id -> EngineSettings.setting(id, engine.bN.getValueDynamic(id)) }
         val maps = if (room == null) singlePlayerMaps else roomMaps
         val next = GameSnapshot(phase, net.y ?: "Player", room, maps, settings + reporting.setting, running)
-        if (next != state) { state = next; listeners.forEach { it.onSnapshot(next) } }
-        // 原版聊天队列为包私有；读取公开文本快照，避免反射或唤起旧版 UI。
-        val messages = net.aE.a()
-        if (messages != chatHistory) {
-            val added = if (messages.startsWith(chatHistory)) messages.removePrefix(chatHistory) else messages
-            chatHistory = messages
-            if (added.isNotBlank()) listeners.forEach { it.onEvent(GameEvent.Notice("聊天", added.trim())) }
+        if (next != state) {
+            val previous = state
+            state = next
+            if ((previous.phase == GamePhase.CONNECTING || previous.room != null) &&
+                phase != GamePhase.CONNECTING && room == null) {
+                val token = generation
+                activity.runOnUiThread { if (token == generation) activity.updateServerPrompt(dismiss = true) }
+            }
+            listeners.forEach { it.onSnapshot(next) }
+        }
+        if (room != null && phase != GamePhase.CONNECTING) {
+            chat.poll(net.aE) { event -> listeners.forEach { it.onEvent(event) } }
         }
         // 先发布断线后的菜单/房间快照，再交付错误，避免阶段切换清掉提示。
-        if (loadError != null) listeners.forEach { it.onEvent(GameEvent.Error(loadError)) }
+        val error = if (lobbyDisconnected) DISCONNECTED else loadError
+        if (error != null) listeners.forEach { it.onEvent(GameEvent.Error(error)) }
         return loadError
     }
 
@@ -477,6 +490,7 @@ class AndroidGameClient(
         const val JOIN_TIMEOUT_NANOS = 30_000_000_000L
         const val SKIRMISH_PATH = "maps/skirmish/"
         const val SPECTATOR = -3
+        const val DISCONNECTED = "服务器断开连接"
         const val MAP_LOAD_ERROR = "联网地图加载失败"
     }
 }

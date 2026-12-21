@@ -4,6 +4,7 @@ import android.os.Bundle
 import com.badlogic.gdx.backends.android.AndroidApplication
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration
 import com.badlogic.gdx.backends.android.AndroidHostLifecycle
+import com.corrodinggames.rts.appFramework.updateServerPrompt
 
 /** 官方 Android backend 驱动游戏；平台适配固定，展示层由 UI 工厂选择。 */
 class RwGdxActivity : AndroidApplication() {
@@ -30,9 +31,16 @@ class RwGdxActivity : AndroidApplication() {
         }
     }
 
+    /** 原版直接显示密码框时由对话框接收焦点，保留其提交和取消逻辑。 */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) updateServerPrompt(dismiss = false)
+    }
+
     /** 销毁已暂停的 libGDX 后端，即使清理失败也调用父类的销毁逻辑。 */
     override fun onDestroy() {
         try {
+            updateServerPrompt(dismiss = true)
             // 后台 finish 不会再次触发 onPause，不能仅凭 isFinishing 判断已释放。
             AndroidHostLifecycle.destroyPaused(this)
         } finally { super.onDestroy() }
