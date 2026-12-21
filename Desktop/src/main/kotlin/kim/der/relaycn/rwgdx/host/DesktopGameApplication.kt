@@ -6,8 +6,8 @@ import android.os.Looper
 import com.badlogic.gdx.Application
 import com.badlogic.gdx.ApplicationAdapter
 import com.badlogic.gdx.Gdx
-import com.badlogic.gdx.Input
 import com.badlogic.gdx.InputAdapter
+import com.badlogic.gdx.InputProcessor
 import com.corrodinggames.rts.appFramework.g
 import com.corrodinggames.rts.gameFramework.ac as InputController
 import com.corrodinggames.rts.gameFramework.l
@@ -38,6 +38,8 @@ class DesktopGameApplication(
     private lateinit var music: DesktopMusicFactory
     private lateinit var pluginLoader: DesktopPluginLoader
     private lateinit var plugins: GdxPlugins
+    private lateinit var gameInput: InputProcessor
+    private var textInput: DesktopTextInput? = null
     @Volatile private var disposed = false
     private val gameKeys = mutableSetOf<Int>()
     private val gameButtons = mutableSetOf<Int>()
@@ -62,10 +64,27 @@ class DesktopGameApplication(
     override fun requestExit() = application.exit()
     /** 通过当前应用显示文本输入框，结果投回原应用的渲染队列，取消时传入 `null`。 */
     override fun requestTextInput(title: String, initialText: String, completed: (String?) -> Unit) {
-        application.input.getTextInput(object : Input.TextInputListener {
-            override fun input(text: String) = post(Runnable { completed(text) })
-            override fun canceled() = post(Runnable { completed(null) })
-        }, title, initialText, "")
+        if (disposed) return
+        if (textInput != null) return post(Runnable { completed(null) })
+        releaseGameInput()
+        val dialog = DesktopTextInput(title, initialText, plugins.client.snapshot().phase) { source, answer ->
+            // 退出派发栈后再释放舞台。重复按键或已失效的结果不能关闭下一个输入框。
+            post(Runnable {
+                if (textInput === source) {
+                    closeTextInput()
+                    completed(answer.takeIf { source.phase == plugins.client.snapshot().phase })
+                }
+            })
+        }
+        textInput = dialog
+        application.input.inputProcessor = owner?.protect(dialog) ?: dialog
+    }
+
+    private fun closeTextInput() {
+        val dialog = textInput ?: return
+        textInput = null
+        if (!disposed) application.input.inputProcessor = gameInput
+        dialog.dispose()
     }
 
     /** 绑定当前桌面应用并初始化引擎与插件。初始化失败会先清理已取得的资源，再抛出原异常。 */
@@ -93,6 +112,8 @@ class DesktopGameApplication(
         music = DesktopMusicFactory()
         com.corrodinggames.rts.gameFramework.a.e.c = sounds
         com.corrodinggames.rts.gameFramework.am.a = music
+        // 原版 Main 同样在引擎创建前切换 HTTP 实现，否则私有房自检也会调用 Android 的空实现。
+        com.corrodinggames.rts.gameFramework.j.n.d = com.corrodinggames.rts.java.k()
         InputController.b = DesktopKeyboard
         l.ck = Point(width, height)
         engine = l.a(ServerContext(), object : n() {
@@ -157,7 +178,8 @@ class DesktopGameApplication(
                 return true
             }
         }
-        Gdx.input.inputProcessor = owner?.protect(input) ?: input
+        gameInput = owner?.protect(input) ?: input
+        Gdx.input.inputProcessor = gameInput
         resize(width, height)
         onLoading = null
     }
@@ -192,14 +214,20 @@ class DesktopGameApplication(
         } finally { renderer.endFrame() }
         client.refresh()
         plugins.afterFrame(Gdx.graphics.deltaTime)
-        if (plugins.client.snapshot().phase != GamePhase.PLAYING) releaseGameInput()
+        val phase = plugins.client.snapshot().phase
+        if (phase != GamePhase.PLAYING) releaseGameInput()
         ui.render(Gdx.graphics.deltaTime)
+        textInput?.let {
+            if (it.phase != phase) it.cancel()
+            else { it.viewport.apply(); it.act(Gdx.graphics.deltaTime); it.draw() }
+        }
     }
     /** 引擎就绪且窗口宽高均为正值时，同步渲染尺寸、引擎布局和界面。 */
     override fun resize(width: Int, height: Int) {
         if (!::engine.isInitialized || width <= 0 || height <= 0) return
         renderer.resize(width, height); engine.b(width, height); engine.X()
         if (::ui.isInitialized) ui.resize(width, height)
+        textInput?.viewport?.update(width, height, true)
     }
     /** 释放已按下的游戏按键和鼠标按钮，并暂停已挂载的界面。 */
     override fun pause() { releaseGameInput(); if (::ui.isInitialized) ui.pause() }
@@ -211,6 +239,7 @@ class DesktopGameApplication(
         disposed = true
         HostResources.close(
             { if (::application.isInitialized) application.input.inputProcessor = null },
+            { closeTextInput() },
             { releaseGameInput() },
             { if (::ui.isInitialized) ui.close() },
             { if (::plugins.isInitialized) plugins.close() },

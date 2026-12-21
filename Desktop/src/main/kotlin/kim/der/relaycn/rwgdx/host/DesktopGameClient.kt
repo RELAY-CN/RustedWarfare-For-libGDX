@@ -1,6 +1,8 @@
 package kim.der.relaycn.rwgdx.host
 
 import com.badlogic.gdx.Gdx
+import com.corrodinggames.rts.gameFramework.j.n as MasterServer
+import com.corrodinggames.rts.gameFramework.j.g as ServerEntry
 import com.corrodinggames.rts.gameFramework.l
 import com.corrodinggames.rts.gameFramework.j.ac
 import com.corrodinggames.rts.gameFramework.j.ad
@@ -26,6 +28,7 @@ private val noMapNames = setOf("<No Map>", "<NULL>", "<CHAT ONLY>")
 /** 将桌面引擎的网络回调转交宿主队列，向界面提供游戏快照、事件和命令入口。 */
 class DesktopGameClient(private val engine: l, private val view: DesktopGameView, private val host: UiHost) : GameClient, GameSettings, GameContent, AutoCloseable {
     private val listeners = CopyOnWriteArrayList<GameListener>()
+    private val directory = ServerDirectory()
     @Volatile private var state = GameSnapshot()
     private val connectionLock = Any()
     private var pendingSocket: Socket? = null
@@ -37,12 +40,39 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
     @Volatile private var closed = false
     private val gameContent by lazy { DesktopGameContent(engine) }
     /** 读取桌面内容服务缓存的地图、存档等内容快照。 */
-    override fun content() = gameContent.snapshot
+    override fun content() = directory.content(gameContent.snapshot)
+
+    private fun refreshServers(completion: (GameContentResult) -> Unit) {
+        val net = engine.bX
+        fun entries() = net.bi.filterIsInstance<ServerEntry>()
+        // 原版在成功回调之后才清除上一批记录，空列表也必须能替换旧结果。
+        var previous = -1
+        directory.refresh(host, { listeners.forEach { it.onSnapshot(state) } }, completion, { done ->
+            synchronized(MasterServer.f) {
+                previous = entries().filterNot { it.a }.maxOfOrNull { it.p } ?: -1
+                net.bh = null
+            }
+            MasterServer.a(done)
+        }) {
+            synchronized(MasterServer.f) {
+                net.bh?.let { error(it) }
+                entries().filter { it.e == null && (it.a || it.p > previous) }.map { row ->
+                    ServerDirectory.server(row.b, row.n, if (row.a) row.d else row.c, row.g, !row.a && row.A != 0,
+                        row.q?.let { com.corrodinggames.rts.appFramework.i.e(it) }, row.v, row.w, row.m, row.k)
+                }
+            }
+        }
+    }
     /** 在宿主队列处理内容请求，入房期间拒绝执行。场景、存档或回放启动后恢复游戏视图。 */
     override fun request(request: GameContentRequest, completion: (GameContentResult) -> Unit) {
         host.post(Runnable {
+            if (closed) { completion(GameContentResult.Rejected("客户端已关闭")); return@Runnable }
+            if (request == GameContentRequest.RefreshServers) {
+                if (joinCompletion == null) refreshServers(completion)
+                else completion(GameContentResult.Rejected("请先取消正在建立的连接"))
+                return@Runnable
+            }
             val result = try {
-                check(!closed) { "客户端已关闭" }
                 check(joinCompletion == null) { "请先取消正在建立的连接" }
                 gameContent.execute(request)
                 if (request is GameContentRequest.StartScenario || request is GameContentRequest.LoadSave || request is GameContentRequest.PlayReplay) {
@@ -62,7 +92,7 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
     private val settingsIds = EngineSettings.common + "renderVsync"
     private val maps = File("assets/$SKIRMISH_MAP_ROOT").let { root ->
         if (root.isDirectory) root.walkTopDown().filter { it.isFile && it.extension == "tmx" }
-            .map { GameMap(SKIRMISH_MAP_ROOT + it.relativeTo(root).invariantSeparatorsPath, it.nameWithoutExtension) }.toList()
+            .map { GameMap(SKIRMISH_MAP_ROOT + it.relativeTo(root).invariantSeparatorsPath, com.corrodinggames.rts.appFramework.i.e(it.name)) }.toList()
         else emptyList()
     }
     init {
@@ -100,7 +130,8 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
                     (activeSocket ?: return) to joinGeneration
                 }
                 dispatchConnection(socket, generation) {
-                    host.requestTextInput(prompt.b ?: "服务器密码", "") { answer ->
+                    val title = if (prompt.d) prompt.b ?: "服务器提问" else PasswordInput.SERVER
+                    host.requestTextInput(title, "") { answer ->
                         // 原版回复直接操作全局网络对象，显示和回复都必须仍属于发起会话。
                         dispatchConnection(socket, generation) {
                             if (answer == null) prompt.a() else prompt.a(answer)
@@ -146,13 +177,15 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
         val net = engine.bX
         when (command) {
             is GameCommand.HostRoom -> {
-                check(!net.B) { "请先退出当前房间" }
-                net.b("starting new"); net.y = command.playerName.trim().also { require(it.isNotEmpty()) }
+                check(!net.B && joinCompletion == null) { "请先退出当前房间或连接" }
+                require(command.playerName.isNotBlank()) { "玩家名称不能为空" }
+                net.b("starting new"); net.y = command.playerName.trim()
                 net.n = command.password?.takeIf { it.isNotEmpty() }; net.o = command.useMods; net.q = command.publicRoom
                 check(net.b(false)) { "创建房间失败" }
             }
             is GameCommand.JoinServer -> error("连接命令必须使用异步入口")
-            GameCommand.CancelJoin -> cancelJoin("连接已取消")
+            // 握手可能先于排队的取消命令完成，已入房时只能由 LeaveGame 断开。
+            GameCommand.CancelJoin -> if (joinCompletion != null) cancelJoin("连接已取消")
             is GameCommand.ConfigureRoom -> {
                 check(isLobbyOpen(net)) { "当前房间不可修改配置" }
                 check(net.aw()) { "无权修改房间配置" }
@@ -176,7 +209,7 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
                 if (net.C) startRoom() else net.k("-start")
             }
             is GameCommand.StartSinglePlayer -> {
-                check(!net.B) { "请先退出当前房间" }
+                check(!net.B && joinCompletion == null) { "请先退出当前房间或连接" }
                 require(command.mapId.startsWith("maps/") && !command.mapId.contains("..")) { "无效地图路径" }
                 engine.bv = false; engine.bQ.aiDifficulty = command.difficulty
                 check(engine.bQ.save()) { "保存难度设置失败" }
@@ -190,7 +223,7 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
             GameCommand.ResumeGame -> { check(hasGame()) { "没有可恢复的游戏" }; paused = false; engine.aq = false; engine.a(null, view, false) }
             is GameCommand.LeaveGame -> {
                 cancelJoin(command.reason)
-                engine.bG = false; engine.aq = false; paused = false; engine.a(null, view, true)
+                engine.bv = false; engine.bG = false; engine.aq = false; paused = false; engine.a(null, view, true)
             }
             GameCommand.ReturnToRoom -> { check(net.C) { "仅房主可以返回房间" }; net.ag(); paused = false }
             is GameCommand.SendChat -> { require(command.text.isNotBlank()); check(net.B) { "尚未进入房间" }; if (command.teamOnly) net.l(command.text) else net.m(command.text) }
@@ -384,6 +417,7 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
     private fun hasGame() = engine.bG && !engine.bH
     /** 检查入房超时，收到本地玩家分配后才确认入房。仅在快照变化时通知监听器。 */
     fun refresh() {
+        directory.poll(System.nanoTime())
         val net = engine.bX
         // TCP 建连不代表握手完成；服务器分配本地玩家后才报告成功。
         if (joinCompletion != null && net.B && net.z != null) finishJoin(CommandResult.Success)
@@ -414,6 +448,7 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
             closed = true
         }
         HostResources.close(
+            { directory.close() },
             { cancelJoin("客户端关闭") },
             { refresh() },
             { listeners.clear() }

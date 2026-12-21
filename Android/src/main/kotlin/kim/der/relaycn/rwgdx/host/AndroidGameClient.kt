@@ -2,6 +2,8 @@ package kim.der.relaycn.rwgdx.host
 
 import android.app.Activity
 import com.badlogic.gdx.Gdx
+import com.corrodinggames.rts.gameFramework.j.m as MasterServer
+import com.corrodinggames.rts.gameFramework.j.f as ServerEntry
 import com.corrodinggames.rts.appFramework.LevelSelectActivity
 import com.corrodinggames.rts.appFramework.MultiplayerBattleroomActivity
 import com.corrodinggames.rts.game.p as Player
@@ -24,6 +26,7 @@ class AndroidGameClient(
     private val host: UiHost
 ) : GameClient, GameContent, GameSettings, AutoCloseable {
     private val listeners = CopyOnWriteArrayList<GameListener>()
+    private val directory = ServerDirectory()
     @Volatile private var state = GameSnapshot()
     @Volatile private var generation = 0L
     @Volatile private var closed = false
@@ -44,11 +47,12 @@ class AndroidGameClient(
                 else if (!name.contains('.')) scan(entry)
             }
         }
-        scan("maps")
+        // APK 的 menu_background 也含有 TMX，只扫描玩家可以启动的目录。
+        for (category in listOf("normal", "skirmish", "challenge", "survival")) scan("maps/$category")
     }
     private val roomMaps = singlePlayerMaps.filter { it.id.startsWith(SKIRMISH_PATH) }
     private val gameContent = AndroidGameContent(engine, singlePlayerMaps,
-        { map, difficulty -> execute(GameCommand.StartSinglePlayer(map, difficulty)) },
+        { scenario, difficulty -> startMap(scenario.mapId, difficulty, scenario.kind == GameContentSnapshot.ScenarioKind.SANDBOX) },
         { check(!engine.bU.C && joinCompletion == null && !running) { "请先退出当前游戏或房间" } },
         { check(running && !engine.bU.C && !engine.bY.g()) { "只能保存正在进行的单人游戏" } },
         { engine.a(activity, view, false); running = true; paused = false })
@@ -57,12 +61,39 @@ class AndroidGameClient(
     /** 读取最近一次发布的游戏快照，不触发引擎轮询。 */
     override fun snapshot() = state
     /** 返回安卓内容服务缓存的地图、存档等内容快照。 */
-    override fun content() = gameContent.snapshot
+    override fun content() = directory.content(gameContent.snapshot)
+
+    private fun refreshServers(completion: (GameContentResult) -> Unit) {
+        val net = engine.bU
+        fun entries() = net.bk.filterIsInstance<ServerEntry>()
+        // 原版在成功回调之后才清除上一批记录，空列表也必须能替换旧结果。
+        var previous = -1
+        directory.refresh(host, { listeners.forEach { it.onSnapshot(state) } }, completion, { done ->
+            synchronized(MasterServer.f) {
+                previous = entries().filterNot { it.a }.maxOfOrNull { it.p } ?: -1
+                net.bj = null
+            }
+            MasterServer.a(done)
+        }) {
+            synchronized(MasterServer.f) {
+                net.bj?.let { error(it) }
+                entries().filter { it.e == null && (it.a || it.p > previous) }.map { row ->
+                    ServerDirectory.server(row.b, row.n, if (row.a) row.d else row.c, row.g, !row.a && row.A != 0,
+                        row.q?.let { LevelSelectActivity.convertLevelFileNameForDisplay(it) }, row.v, row.w, row.m, row.k)
+                }
+            }
+        }
+    }
     /** 在宿主队列执行内容请求。即使请求被拒绝，也会尝试刷新内容和游戏快照，再回调结果。 */
     override fun request(request: GameContentRequest, completion: (GameContentResult) -> Unit) {
         host.post(Runnable {
+            if (closed) { completion(GameContentResult.Rejected("客户端已关闭")); return@Runnable }
+            if (request == GameContentRequest.RefreshServers) {
+                if (joinCompletion == null) refreshServers(completion)
+                else completion(GameContentResult.Rejected("请先取消正在建立的连接"))
+                return@Runnable
+            }
             val result = try {
-                check(!closed) { "客户端已关闭" }
                 gameContent.execute(request)
                 GameContentResult.Success
             } catch (failure: Exception) {
@@ -137,19 +168,7 @@ class AndroidGameClient(
                 require(player !== net.A) { "不能移除自己" }; net.d(player)
             }
             GameCommand.StartGame -> startRoom()
-            is GameCommand.StartSinglePlayer -> {
-                check(!net.C && joinCompletion == null) { "请先退出当前房间或连接" }
-                require(singlePlayerMaps.any { it.id == command.mapId }) { "地图不存在" }
-                require(command.difficulty in -2..3) { "无效难度" }
-                val previous = engine.bN.aiDifficulty
-                engine.bN.aiDifficulty = command.difficulty
-                try {
-                    // 原版静态业务方法直接装载地图，不创建旧版 Activity 或 GameView。
-                    LevelSelectActivity.loadSinglePlayerMapRaw(command.mapId, command.mapId.startsWith(SKIRMISH_PATH), 4, 0, true, false)
-                    check(engine.bI != null) { "地图未加载" }
-                    engine.a(activity, view, false); running = true; paused = false
-                } catch (failure: Exception) { engine.bN.aiDifficulty = previous; throw failure }
-            }
+            is GameCommand.StartSinglePlayer -> startMap(command.mapId, command.difficulty, false)
             GameCommand.PauseGame -> { check(running) { "没有游戏可暂停" }; view.onParentPause(); paused = true }
             GameCommand.ResumeGame -> {
                 check(running) { "没有游戏可恢复" }
@@ -159,7 +178,8 @@ class AndroidGameClient(
             }
             is GameCommand.LeaveGame -> {
                 cancelJoin(command.reason); net.b(command.reason); engine.C()
-                running = false; paused = false; view.clearTouches()
+                engine.bs = false
+                running = false; paused = false; view.onParentResume(); view.clearTouches()
             }
             GameCommand.ReturnToRoom -> { check(net.C && net.D && net.aY) { "仅房主可结束联网对局" }; net.x() }
             is GameCommand.SendChat -> {
@@ -167,6 +187,36 @@ class AndroidGameClient(
                 if (command.teamOnly) net.j(command.text) else net.k(command.text)
             }
             is GameCommand.ApplySettings -> applySettings(command.values)
+        }
+    }
+
+    private fun startMap(mapId: String, difficulty: Int, sandbox: Boolean) {
+        val net = engine.bU
+        check(!net.C && joinCompletion == null && !running) { "请先退出当前游戏或房间" }
+        require(singlePlayerMaps.any { it.id == mapId }) { "地图不存在" }
+        require(difficulty in -2..3) { "无效难度" }
+        val previous = engine.bN.aiDifficulty
+        engine.bN.aiDifficulty = difficulty
+        try {
+            if (sandbox) {
+                // 与 APK startSandbox 一致，先建本地配置房间，载图时引擎从 net.p 启用编辑器。
+                LevelSelectActivity.loadSinglePlayerMapRaw(mapId, true, 3, 1, true, true)
+                net.b("starting singleplayer (sandbox)")
+                net.y = "You"
+                net.o = true
+                check(net.r()) { "沙盒初始化失败" }
+                net.aA.f = difficulty
+            } else {
+                LevelSelectActivity.loadSinglePlayerMapRaw(mapId, mapId.startsWith(SKIRMISH_PATH), 4, 0, true, false)
+                check(engine.bI?.X == true) { "地图未加载" }
+                engine.a(activity, view, false)
+                running = true
+                paused = false
+            }
+        } catch (failure: Exception) {
+            engine.bN.aiDifficulty = previous
+            if (sandbox && net.C) net.b("Sandbox setup failed")
+            throw failure
         }
     }
 
@@ -367,6 +417,7 @@ class AndroidGameClient(
     fun refresh() { refreshSnapshot() }
 
     private fun refreshSnapshot(): String? {
+        directory.poll(System.nanoTime())
         val net = engine.bU
         if (joinCompletion != null) {
             when {
@@ -414,6 +465,7 @@ class AndroidGameClient(
         if (closed) return
         closed = true
         HostResources.close(
+            { directory.close() },
             { cancelJoin("客户端关闭") },
             { engine.bU.b("Application closed") },
             { running = false; paused = false; refresh() },

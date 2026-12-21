@@ -3,6 +3,7 @@ package kim.der.relaycn.rwgdx.originalrml
 import com.badlogic.gdx.Input
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwframework.ui.GamePage.*
+import kim.der.relaycn.rwgdx.host.PasswordInput
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.rmlui.RmlNative
 import java.util.Properties
@@ -31,6 +32,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
     private val content get() = (client as? GameContent)?.content()
     private var native = 0L
     private var pageGeneration = 0L
+    private var inputGeneration = 0L
     private val actions = mutableListOf<() -> Unit>()
     private val pending = ArrayDeque<() -> Unit>()
     private var dirty = true
@@ -40,6 +42,14 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
     private var difficulty = initialDifficulty()
     private var player = state.playerName
     private var address = ""
+    private enum class Form { HOST, JOIN }
+    private var form: Form? = null
+    private var password = ""
+    private var useMods = true
+    private var queried = false
+    private var editingRoom: RoomOptions? = null
+    private var editingPlayer: Int? = null
+    private var leaving = false
     private val changes = mutableMapOf<String, String>()
     private var saving = false
     private var down: UiInput.PointerDown? = null
@@ -47,9 +57,14 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
     private var sliding = false
     private var lastY = 0
 
-    init { navigation.synchronize(state) }
+    init {
+        navigation.synchronize(state)
+        if (state.phase == GamePhase.CONNECTING) navigation.open(MULTIPLAYER)
+    }
 
     fun bind(handle: Long) {
+        // 旧系统输入框不能改写重建后的页面，保存命令仍按原页面交付结果。
+        inputGeneration++
         native = handle
         pending.clear()
         down = null
@@ -65,19 +80,24 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             navigation.synchronize(next)
             if (joining) navigation.open(MULTIPLAYER) else {
                 pageGeneration++
+                form = null
                 message = ""
             }
+            password = ""
             help = 0
+            editingRoom = null
+            editingPlayer = null
+            leaving = false
             saving = false
             changes.clear()
             down = null
         }
         // 存档等目录由 GameContent 单独发布，游戏快照可以保持不变。
-        if (state != next || page == SAVES || page == REPLAYS || page == MODS) dirty = true
+        if (state != next || page == SAVES || page == REPLAYS || page == MODS || page == MULTIPLAYER) dirty = true
         state = next
     }
 
-    fun close() { pageGeneration++ }
+    fun close() { pageGeneration++; password = "" }
 
     fun event(event: GameEvent) {
         when (event) {
@@ -132,8 +152,10 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             message.isNotEmpty() -> show("")
             help > 0 -> { help = 0; dirty = true }
             state.phase == GamePhase.CONNECTING -> submit(GameCommand.CancelJoin)
+            form != null -> editConnection(null)
             page == PAUSE -> submit(GameCommand.ResumeGame)
-            page == ROOM -> submit(GameCommand.LeaveGame())
+            editingRoom != null || editingPlayer != null -> closeRoomOptions()
+            page == ROOM -> toggleLeave()
             page == SETTINGS -> saveSettings()
             else -> previous()
         }
@@ -146,7 +168,10 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
     }
 
     private fun prompt(title: String, initial: String, action: (String) -> Unit) {
-        host.requestTextInput(title, initial, onPage { value -> if (value != null) action(value) })
+        val token = ++inputGeneration
+        host.requestTextInput(title, initial, onPage { value ->
+            if (token == inputGeneration && value != null) action(value)
+        })
     }
 
     private fun submit(command: GameCommand, success: () -> Unit = {}) {
@@ -160,6 +185,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
         service.request(command, onPage { result ->
             if (result is GameContentResult.Rejected) show(result.reason)
             else if (command is GameContentRequest.SaveGame) show("游戏已保存")
+            else dirty = true
         })
     }
 
@@ -184,14 +210,21 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             append("</div>")
             return@buildString
         } else {
-            val maps = page in listOf(CAMPAIGN, SKIRMISH, CHALLENGE, MAPS)
+            val maps = page in listOf(CAMPAIGN, SKIRMISH, CHALLENGE, SANDBOX, MAPS)
             val chooseDifficulty = maps && state.room == null
             val background = when (page) {
                 SETTINGS -> "metal"
-                SINGLE_PLAYER, CAMPAIGN, SKIRMISH, CHALLENGE, MAPS -> ""
+                SINGLE_PLAYER, CAMPAIGN, SKIRMISH, CHALLENGE, SANDBOX, MAPS -> ""
                 else -> "sheet"
             }
-            val title = if (maps) text("singlePlayer.mapSelect.title") else page.title
+            val title = when {
+                maps -> text("singlePlayer.mapSelect.title")
+                form == Form.JOIN -> "直接加入"
+                form == Form.HOST -> "创建房间"
+                editingRoom != null -> "游戏规则"
+                editingPlayer != null -> "更换队伍"
+                else -> page.title
+            }
             append("""<div class="screen $background"><div class="heading">${escapeRml(title)}</div>""")
             if (chooseDifficulty) {
                 append("""<div class="choices"><span class="choice" onclick="${action {
@@ -213,7 +246,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
                     row("skirmish") { category = "skirmish"; open(SKIRMISH) }
                     row("challenge") { category = "challenge"; open(CHALLENGE) }
                     row("survival") { category = "survival"; open(CHALLENGE) }
-                    row("sandbox") { show("当前安卓宿主尚未提供沙盒编辑器") }
+                    row("sandbox") { category = "skirmish"; open(SANDBOX) }
                     row("custom") { show("当前安卓宿主尚未提供外部地图目录") }
                     row("loadSave") { open(SAVES) }
                 }
@@ -242,12 +275,18 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
 
     private fun StringBuilder.appendMaps() {
         val room = state.room
-        val maps = state.maps.filter { it.id.startsWith("maps/$category/") && it.id.endsWith(".tmx") }
+        val sandbox = page == SANDBOX
+        val scenarios = content?.scenarios.orEmpty().filter { it.kind == GameContentSnapshot.ScenarioKind.SANDBOX }
+            .associateBy { it.mapId }
+        val maps = state.maps.filter { it.id.startsWith("maps/$category/") && it.id.endsWith(".tmx") && (!sandbox || it.id in scenarios) }
         if (maps.isEmpty()) append(note("此分类中没有可用地图"))
         maps.forEach { map ->
             val click = action {
-                if (room == null) submit(GameCommand.StartSinglePlayer(map.id, difficulty))
-                else submit(GameCommand.ConfigureRoom(room.options.copy(mapId = map.id)), ::previous)
+                when {
+                    room != null -> submit(GameCommand.ConfigureRoom(room.options.copy(mapId = map.id)), ::previous)
+                    sandbox -> request(GameContentRequest.StartScenario(scenarios.getValue(map.id).id, difficulty))
+                    else -> submit(GameCommand.StartSinglePlayer(map.id, difficulty))
+                }
             }
             val preview = escapeRml(map.id.removeSuffix(".tmx") + "_map.png")
             append("""<div class="tile" onclick="$click"><div class="card"><img class="thumb" src="$preview"/>""")
@@ -276,30 +315,144 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             append(button("取消连接") { submit(GameCommand.CancelJoin) })
             return
         }
-        append(button("玩家名称　$player") { prompt("玩家名称", player) { player = it.trim(); dirty = true } })
+        if (form != null) return appendConnection()
+        append(button("玩家名称　$player") { prompt("玩家名称", player) {
+            if (it.isBlank()) show("玩家名称不能为空") else { player = it.trim(); dirty = true }
+        } })
         append(button("直接加入") { prompt("服务器地址", address) {
             address = it.trim()
-            submit(GameCommand.JoinServer(address, player))
+            editConnection(Form.JOIN)
         } })
-        append(button("创建房间") { submit(GameCommand.HostRoom(player)) })
-        navigation.unavailableReason(SERVERS, state, content)?.let { append(note(it)) }
+        append(button("创建房间") { editConnection(Form.HOST) })
+        val directory = content
+        navigation.unavailableReason(SERVERS, state, directory)?.let { append(note(it)); return }
+        val capability = GameContentCapability.SERVER_DIRECTORY
+        if (capability in checkNotNull(directory).loading) { append(note("正在刷新服务器列表…")); return }
+        append(button("刷新服务器列表") { queried = true; request(GameContentRequest.RefreshServers) })
+        directory.errors[capability]?.let { append(note(it)); return }
+        if (queried && directory.servers.isEmpty()) append(note("暂无服务器"))
+        directory.servers.forEach { server ->
+            val label = "${server.title}　${server.players}/${server.maxPlayers}　${server.mapTitle}　${server.version}" +
+                if (server.passwordRequired) "　需密码" else ""
+            if (server.unavailableReason != null) append(note("$label　${server.unavailableReason}"))
+            else append(button(label, "row") { address = server.address; editConnection(Form.JOIN) })
+        }
+    }
+
+    private fun editConnection(next: Form?) {
+        // 地址与名称可供重试，密码只属于本次表单。
+        pageGeneration++
+        form = next
+        password = ""
+        show("")
+    }
+
+    private fun StringBuilder.appendConnection() {
+        if (form == Form.JOIN) append(button("服务器地址　$address") {
+            prompt("服务器地址", address) { address = it.trim(); editConnection(Form.JOIN) }
+        })
+        append(button("房间密码　" + if (password.isEmpty()) "未设置" else "******") {
+            prompt(PasswordInput.ROOM, "") { password = it; dirty = true }
+        })
+        if (form == Form.HOST) {
+            append(button("启用模组　" + if (useMods) "是" else "否") { useMods = !useMods; dirty = true })
+            append(button("创建私有房间") { submit(GameCommand.HostRoom(player, password.ifEmpty { null }, false, useMods)) })
+            append(button("创建公开房间") { submit(GameCommand.HostRoom(player, password.ifEmpty { null }, true, useMods)) })
+        } else append(button("加入游戏") {
+            if (address.isBlank()) show("请填写服务器地址")
+            else submit(GameCommand.JoinServer(address, player, password.ifEmpty { null }))
+        })
+        append(button("取消") { editConnection(null) })
     }
 
     private fun StringBuilder.appendRoom(room: RoomSnapshot) {
-        val map = state.maps.find { it.id == room.options.mapId }?.title ?: room.options.mapId
-        if (room.localIsHost) append(button("选择地图　$map") { category = "skirmish"; open(MAPS) })
-        else append(note(map))
-        room.players.forEach { append(note(it.name + if (it.spectator) "　观战" else "　队伍 ${it.team + 1}")) }
+        if (leaving) {
+            append(note(if (room.localIsHost) "离开将关闭房间并断开所有玩家的连接" else "离开将断开与房主的连接"))
+            append(button("取消", click = ::toggleLeave))
+            append(button("确认离开") { submit(GameCommand.LeaveGame()) })
+            return
+        }
+        editingRoom?.let { return appendRoomOptions(it) }
+        editingPlayer?.let { id ->
+            val player = room.players.find { it.id == id }
+            if (player == null) append(note("该玩家已离开"))
+            else {
+                append(note(player.name))
+                (0..9).forEach { team ->
+                    append(button("队伍 ${team + 1}", "choice") { submit(GameCommand.SetPlayerTeam(id, team), ::closeRoomOptions) })
+                }
+                append(button("观战") { submit(GameCommand.SetPlayerTeam(id, -3, true), ::closeRoomOptions) })
+            }
+            append(button("取消", click = ::closeRoomOptions))
+            return
+        }
+        val config = room.options
+        val map = state.maps.find { it.id == config.mapId }
+        if (map != null && map.id.startsWith("maps/skirmish/")) {
+            val src = escapeRml(map.id.removeSuffix(".tmx") + "_map.png")
+            append("""<img class="roomMap" src="$src"/>""")
+        }
+        if (room.localIsHost) {
+            append(button("选择地图　${map?.title ?: config.mapId}") { category = "skirmish"; open(MAPS) })
+            append(button("游戏规则") { editingRoom = config; dirty = true })
+        } else append(note(map?.title ?: config.mapId))
+        val fog = roomFog.getOrNull(config.fog).orEmpty()
+        val credits = roomCredits.getOrNull(config.startingCredits) ?: config.startingCredits.toString()
+        append(note("$fog　初始资金 $credits　收入 ${config.incomeMultiplier}×"))
+        room.players.forEach { player ->
+            val title = player.name + if (player.spectator) "　观战" else "　队伍 ${player.team + 1}"
+            if (room.localIsHost || player.local) append(button("$title　▼", "choice") {
+                editingPlayer = player.id; dirty = true
+            }) else append(note(title))
+        }
+        if (room.canStart) append(button("开始游戏", "button primary") { submit(GameCommand.StartGame) })
         append(button("发送聊天") { prompt("聊天", "") {
             if (it.isNotBlank()) submit(GameCommand.SendChat(it))
         } })
-        if (room.canStart) append(button("开始游戏") { submit(GameCommand.StartGame) })
-        append(button("离开房间") { submit(GameCommand.LeaveGame()) })
+        append(button("离开房间", click = ::toggleLeave))
+    }
+
+    private fun toggleLeave() {
+        leaving = !leaving
+        show("")
+    }
+
+    private fun closeRoomOptions() {
+        editingRoom = null
+        editingPlayer = null
+        show("")
+    }
+
+    private fun StringBuilder.appendRoomOptions(config: RoomOptions) {
+        // 所有选择先写入草稿。按返回键放弃，应用时只提交一次，并保留房间的最新地图。
+        fun option(title: String, value: String, change: () -> RoomOptions) {
+            append(button("$title　$value　▼", "choice") { editingRoom = change(); dirty = true })
+        }
+        option("初始资金", roomCredits.getOrNull(config.startingCredits) ?: config.startingCredits.toString()) {
+            config.copy(startingCredits = if (config.startingCredits in 0 until roomCredits.lastIndex) config.startingCredits + 1 else 0)
+        }
+        option("收入", "${config.incomeMultiplier}×") {
+            config.copy(incomeMultiplier = roomIncome[(roomIncome.indexOf(config.incomeMultiplier) + 1) % roomIncome.size])
+        }
+        option("战争迷雾", roomFog.getOrNull(config.fog) ?: config.fog.toString()) {
+            config.copy(fog = if (config.fog in 0 until roomFog.lastIndex) config.fog + 1 else 0)
+        }
+        option("初始单位", roomUnits.getOrNull(config.startingUnits - 1) ?: config.startingUnits.toString()) {
+            config.copy(startingUnits = if (config.startingUnits in 1 until roomUnits.size) config.startingUnits + 1 else 1)
+        }
+        option("人机难度", difficultyName(config.aiDifficulty)) { config.copy(aiDifficulty = nextDifficulty(config.aiDifficulty)) }
+        option("禁止核武", if (config.noNukes) "开" else "关") { config.copy(noNukes = !config.noNukes) }
+        option("共享控制", if (config.sharedControl) "开" else "关") { config.copy(sharedControl = !config.sharedControl) }
+        append(button("应用", "button primary") {
+            val current = state.room ?: return@button
+            submit(GameCommand.ConfigureRoom(config.copy(mapId = current.options.mapId)), ::closeRoomOptions)
+        })
+        append(button("取消", click = ::closeRoomOptions))
     }
 
     private fun initialDifficulty() = state.settings.find { it.id == "aiDifficulty" }?.value?.toInt() ?: 0
-    private fun nextDifficulty(level: Int) = if (level == 3) -2 else level + 1
-    private fun difficultyName(level: Int) = listOf("非常简单", "简单", "中等", "困难", "非常困难", "不可能")[level + 2]
+    private fun nextDifficulty(level: Int) = if (level in -2..2) level + 1 else -2
+    private fun difficultyName(level: Int) = listOf("非常简单", "简单", "中等", "困难", "非常困难", "不可能").getOrNull(level + 2) ?: level.toString()
 
     private fun change(setting: GameSetting, value: String) {
         if (setting.value == value) changes.remove(setting.id) else changes[setting.id] = value

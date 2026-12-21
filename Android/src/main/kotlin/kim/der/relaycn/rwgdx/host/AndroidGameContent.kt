@@ -15,17 +15,23 @@ import java.util.UUID
 internal class AndroidGameContent(
     private val engine: k,
     maps: List<GameMap>,
-    private val startMap: (String, Int) -> Unit,
+    private val startMap: (Scenario, Int) -> Unit,
     private val requireIdle: () -> Unit,
     private val requireSaveable: () -> Unit,
     private val resumeLoaded: () -> Unit,
 ) {
-    private val scenarios = maps.map { map -> Scenario(map.id, map.title, when {
-        map.id.startsWith("maps/skirmish/") -> ScenarioKind.SKIRMISH
-        map.id.startsWith("maps/challenge/") || map.id.startsWith("maps/survival/") -> ScenarioKind.CHALLENGE
-        map.id.startsWith("maps/sandbox/") -> ScenarioKind.SANDBOX
-        else -> ScenarioKind.CAMPAIGN
-    }, map.id) }
+    private val scenarios = buildList {
+        for (map in maps) {
+            val kind = when {
+                map.id.startsWith("maps/skirmish/") -> ScenarioKind.SKIRMISH
+                map.id.startsWith("maps/challenge/") || map.id.startsWith("maps/survival/") -> ScenarioKind.CHALLENGE
+                else -> ScenarioKind.CAMPAIGN
+            }
+            add(Scenario(map.id, map.title, kind, map.id))
+            // APK 沿用遭遇战地图，场景标识区分两种开局，资源路径保持不变。
+            if (kind == ScenarioKind.SKIRMISH) add(Scenario("SANDBOX:${map.id}", map.title, ScenarioKind.SANDBOX, map.id))
+        }
+    }
     @Volatile var snapshot = GameContentSnapshot(
         capabilities = setOf(SCENARIOS, SAVES, SAVE_GAME, LOAD_SAVE, RENAME_SAVE, DELETE_SAVE,
             REPLAYS, PLAY_REPLAY, DELETE_REPLAY, ABOUT), scenarios = scenarios,
@@ -59,7 +65,7 @@ internal class AndroidGameContent(
             is GameContentRequest.StartScenario -> {
                 requireIdle()
                 val scenario = scenarios.singleOrNull { it.id == request.scenarioId } ?: error("场景不存在")
-                startMap(scenario.mapId, request.difficulty)
+                startMap(scenario, request.difficulty)
             }
             is GameContentRequest.SaveGame -> {
                 requireSaveable()

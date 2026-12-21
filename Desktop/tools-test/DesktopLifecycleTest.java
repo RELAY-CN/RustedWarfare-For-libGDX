@@ -21,7 +21,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import kim.der.relaycn.rwframework.plugin.PluginStorage;
 import kim.der.relaycn.rwframework.plugin.SettingsTransaction;
 import kim.der.relaycn.rwframework.ui.CommandResult;
+import kim.der.relaycn.rwframework.ui.GameCommand;
+import kim.der.relaycn.rwframework.ui.GameContentCapability;
+import kim.der.relaycn.rwframework.ui.GameContentResult;
+import kim.der.relaycn.rwframework.ui.GameContentSnapshot;
 import kim.der.relaycn.rwframework.ui.UiHost;
+import kim.der.relaycn.rwgdx.host.ServerDirectory;
+import kim.der.relaycn.rwgdx.host.PasswordInput;
 import kim.der.relaycn.rwgdx.host.CrashReporting;
 import kim.der.relaycn.rwgdx.ui.GameUiKeyBinding;
 import kim.der.relaycn.rwgdx.host.DesktopGameApplication;
@@ -39,13 +45,63 @@ public final class DesktopLifecycleTest {
         cancellationClosesSocketWhenCallbackFails();
         cleanupContinuesAfterInputAndClientFailures();
         rejectionStaysWithOriginalConnection();
+        lateCancelKeepsJoinedSession();
         queuedPromptStaysWithOriginalConnection();
         promptReplyStaysWithOriginalConnection("old password");
         promptReplyStaysWithOriginalConnection(null);
+        serverDirectoryCompletesOnce();
         keyNamesRoundTrip();
         validateSettings();
         reportingRequiresHostConsent();
-        System.out.println("PASS: 7 desktop lifecycle checks, key names, engine settings and crash reporting consent");
+        System.out.println("PASS: desktop lifecycle, server directory, key names, engine settings and crash reporting consent");
+    }
+
+    private static void serverDirectoryCompletesOnce() throws Exception {
+        var fixture = new CallbackFixture();
+        var directory = new ServerDirectory();
+        var callbacks = new ArrayList<Runnable>();
+        var results = new ArrayList<GameContentResult>();
+        var snapshots = new ArrayList<GameContentSnapshot>();
+        var base = new GameContentSnapshot();
+        var host = (UiHost) get(fixture.client, "host");
+        var server = ServerDirectory.Companion.server("s", "Room", "127.0.0.1", 5123, false, "Map", 1, 4, true, "1.15");
+        Runnable start = () -> directory.refresh(host, () -> {
+            snapshots.add(directory.content(base));
+            return Unit.INSTANCE;
+        }, result -> { results.add(result); return Unit.INSTANCE; },
+            done -> { callbacks.add(done); return Unit.INSTANCE; }, () -> List.of(server));
+        var capability = GameContentCapability.SERVER_DIRECTORY;
+        start.run();
+        check(snapshots.getLast().getLoading().contains(capability), "请求未发布加载状态");
+        start.run();
+        check(callbacks.size() == 1 && results.removeFirst() instanceof GameContentResult.Rejected, "重复请求未拒绝");
+        callbacks.getFirst().run();
+        callbacks.getFirst().run();
+        check(results.isEmpty(), "引擎线程不应直接交付结果");
+        fixture.drain();
+        check(results.equals(List.of(GameContentResult.Success.INSTANCE)), "双节点重复交付结果");
+        check(snapshots.getLast().getServers().equals(List.of(server)), "目录快照缺少服务器");
+        start.run();
+        directory.poll(System.nanoTime() + 60_000_000_000L);
+        check(results.getLast() instanceof GameContentResult.Rejected && snapshots.getLast().getErrors().containsKey(capability),
+            "超时未报告");
+        start.run();
+        callbacks.get(1).run();
+        fixture.drain();
+        check(results.size() == 2 && snapshots.getLast().getLoading().contains(capability), "旧回调结束新请求");
+        directory.close();
+        callbacks.getLast().run();
+        fixture.drain();
+        check(results.size() == 3 && results.getLast() instanceof GameContentResult.Rejected, "关闭后仍然回调");
+        check(ServerDirectory.Companion.server("s", "Room", "get|x", 5123, false, "", 0, 0, false, "").getUnavailableReason() != null,
+            "目录中的非直接地址不应进入加入流程");
+        directory.refresh(host, () -> {
+            if (directory.content(base).getLoading().contains(capability)) throw new IllegalStateException("刷新通知失败");
+            return Unit.INSTANCE;
+        }, result -> { results.add(result); return Unit.INSTANCE; },
+            done -> { throw new AssertionError("加载通知失败后不应启动网络请求"); }, List::of);
+        check(results.getLast() instanceof GameContentResult.Rejected failure && "刷新通知失败".equals(failure.getReason())
+            && directory.content(base).getLoading().isEmpty(), "加载通知失败后仍占用请求");
     }
 
     private static void validateSettings() {
@@ -238,6 +294,7 @@ public final class DesktopLifecycleTest {
         DesktopGameClient client = (DesktopGameClient) ((Unsafe) field.get(null))
             .allocateInstance(DesktopGameClient.class);
         set(client, "connectionLock", new Object());
+        set(client, "directory", new ServerDirectory());
         set(client, "listeners", new CopyOnWriteArrayList<>());
         return client;
     }
@@ -259,6 +316,21 @@ public final class DesktopLifecycleTest {
             "当前连接拒绝未交付");
     }
 
+    private static void lateCancelKeepsJoinedSession() throws Exception {
+        CallbackFixture fixture = new CallbackFixture();
+        Object connection = fixture.startSession();
+        var finish = DesktopGameClient.class.getDeclaredMethod("finishJoin", CommandResult.class);
+        finish.setAccessible(true);
+        finish.invoke(fixture.client, CommandResult.Success.INSTANCE);
+        var generation = get(fixture.client, "joinGeneration");
+        var execute = DesktopGameClient.class.getDeclaredMethod("execute", GameCommand.class);
+        execute.setAccessible(true);
+        execute.invoke(fixture.client, GameCommand.CancelJoin.INSTANCE);
+        check(get(fixture.client, "activeSocket") == get(connection, "d") &&
+            generation.equals(get(fixture.client, "joinGeneration")) && fixture.completions.get() == 1,
+            "迟到的取消命令断开了已加入的房间");
+    }
+
     private static void queuedPromptStaysWithOriginalConnection() throws Exception {
         CallbackFixture fixture = new CallbackFixture();
         fixture.startSession();
@@ -276,6 +348,7 @@ public final class DesktopLifecycleTest {
         fixture.prompt(original);
         fixture.drain();
         check(fixture.answers.size() == 1, "有效密码框未显示");
+        check(PasswordInput.INSTANCE.isPassword(fixture.title), "密码请求未启用掩码");
         // 答复已经排队后再换会话，执行时仍须校验，不能只在输入监听器中检查。
         fixture.answers.remove(0).invoke(answer);
         fixture.finishSession();
@@ -284,8 +357,11 @@ public final class DesktopLifecycleTest {
         check(original.calls == 0, "旧密码答复或取消作用到了新会话");
 
         RecordingPrompt current = new RecordingPrompt();
+        fixture.promptType.getField("d").setBoolean(current.delegate, true);
+        fixture.promptType.getField("b").set(current.delegate, "请选择阵营");
         fixture.prompt(current);
         fixture.drain();
+        check("请选择阵营".equals(fixture.title) && !PasswordInput.INSTANCE.isPassword(fixture.title), "服务器提问应保留原文");
         fixture.answers.remove(0).invoke(answer);
         fixture.drain();
         check(current.calls == 1 && java.util.Objects.equals(answer, current.answer),
@@ -334,6 +410,7 @@ public final class DesktopLifecycleTest {
         final DesktopGameClient client = bareClient();
         final List<Runnable> queue = new ArrayList<>();
         final List<Function1<String, Unit>> answers = new ArrayList<>();
+        String title;
         final AtomicInteger completions = new AtomicInteger();
         final Object callback;
         final Class<?> connectionType = Class.forName("com.corrodinggames.rts.gameFramework.j.c");
@@ -355,7 +432,10 @@ public final class DesktopLifecycleTest {
             set(client, "host", Proxy.newProxyInstance(UiHost.class.getClassLoader(), new Class<?>[] {UiHost.class},
                 (proxy, method, args) -> {
                     if (method.getName().equals("post")) queue.add((Runnable) args[0]);
-                    if (method.getName().equals("requestTextInput")) answers.add((Function1<String, Unit>) args[2]);
+                    if (method.getName().equals("requestTextInput")) {
+                        title = (String) args[0];
+                        answers.add((Function1<String, Unit>) args[2]);
+                    }
                     return null;
                 }));
             // 调用真实引擎适配回调；仅绕过需要 GL 和素材的宿主构造。

@@ -75,6 +75,7 @@ public final class AndroidGameClientTest {
         listeners.add(new Object());
         var completions = new AtomicInteger();
         set(client, "connectionLock", new Object());
+        set(client, "directory", new kim.der.relaycn.rwgdx.host.ServerDirectory());
         set(client, "pendingSocket", socket);
         set(client, "generation", 7L);
         set(client, "running", true);

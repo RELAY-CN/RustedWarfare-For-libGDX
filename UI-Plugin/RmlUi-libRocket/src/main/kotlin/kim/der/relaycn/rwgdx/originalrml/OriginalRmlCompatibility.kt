@@ -13,12 +13,14 @@ internal fun originalDocument(source: String, resolve: (String) -> String): Stri
         .replace(styleBlock) { "<style>" + originalStyle(it.groupValues[1]) + "</style>" }
         // RmlUi 将嵌套的文字画在勾选图标上。保留 label 的 for 关联，改为相邻元素。
         .replace(checkboxLabel, "$1/>$2")
+        // RmlUi 初始化首个选项也触发 change，早于 showLevelOptions 禁用地图类型。
+        .replace(" onchange=\"showSandboxMapSelectOnChange()\"", "")
         .replace("src=\"_IMG_\"", "data-map-src=\"_IMG_\"")
         .replace(" _src=", " src=")
         .replace(Regex("<body(?![^>]*\\bid=)"), "<body id=\"body\"")
     val expanded = expression.replace(text) { escapeRml(resolve(it.groupValues[1].trim())) }
     // 原版中文按钮使用独立字号。合并动态 class，避免解析后的 _class 覆盖已有样式。
-    return button.replace(expanded) { match ->
+    val markup = button.replace(expanded) { match ->
         val attributes = match.groupValues[1]
         val classes = classAttribute.findAll(attributes).map { it.groupValues[2] }.toMutableList()
         if (match.groupValues[2].any { it.code > 255 }) classes += "needsUnicodeFont"
@@ -27,6 +29,7 @@ internal fun originalDocument(source: String, resolve: (String) -> String): Stri
             (if (names.isEmpty()) "" else " class=\"$names\"") + ">"
         tag + match.value.substringAfter('>')
     }
+    return multiplayerDocument(markup)
 }
 
 internal fun mapTemplate(markup: String) = markup.replace("data-map-src=", "src=")
@@ -58,6 +61,10 @@ private class OriginalSprites {
         values["icon-image-src"]?.let { return "decorator: image($it);" }
         val prefix = if ("icon-decorator" in values) "icon" else "background"
         val type = values["$prefix-decorator"] ?: return ""
+        // 房间背景用整张 drawable 平铺，没有图集坐标。
+        values["$prefix-center-image-src"]?.let { return "decorator: image($it repeat);" }
+        if (type == "image" && values["$prefix-image"]?.contains(' ') == false)
+            return "decorator: image(${values.getValue("$prefix-image")});"
         fun bounds(key: String): List<Int> {
             val coords = pixels(values.getValue(key)).toMutableList()
             values["$key-s"]?.let { val (a, b) = pixels(it); coords[0] = a; coords[2] = b }

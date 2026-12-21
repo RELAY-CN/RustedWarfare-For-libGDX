@@ -36,6 +36,9 @@ scrollbarvertical sliderbar { background-color: #ffffff88; border-radius: 2dp; m
 .tile { display: inline-block; width: 31%; vertical-align: top; margin: 0 1% 16dp 1%; }
 .card { background-color: #0003; padding: 7dp; margin: auto; max-width: 240dp; }
 .thumb { display: block; margin: 0 auto 6dp auto; width: 144dp; max-width: 26vw; }
+.roomMap { display: block; width: 118dp; max-width: 21vh; margin: 0 auto 6dp auto; }
+.list .choice { min-width: 52%; margin: 2dp 0; background-color: #273b3ee0; }
+.list .choice:active { background-color: #b86519; }
 .caption { font-size: 16dp; font-weight: bold; word-break: break-word; }
 .sheet { background-color: #111a; }
 .note { background-color: #101618bf; padding: 12dp; margin: 6dp auto; width: 80%; word-break: break-word; }

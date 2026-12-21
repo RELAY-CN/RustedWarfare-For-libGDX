@@ -19,10 +19,21 @@ object OriginalNativeCheck {
             File(root, "assets/translations/Strings$locale.properties").reader().use { translations.load(it) }
         }
         val maps = File(root, "assets/maps/normal").listFiles()!!.filter { it.extension == "tmx" }.sorted()
+        val sandbox = "maps/skirmish/[p2]Big Island (2p).tmx"
+        var room: RoomSnapshot? = null
+        var connecting = false
+        var directory = false
+        var refreshResult: ((GameContentResult) -> Unit)? = null
+        val server = GameContentSnapshot.Server("local", "<b>测试</b>", "localhost:5123", "Big Island & 海岛", 1, 4, true, "1.15")
         val commands = mutableListOf<GameCommand>()
         val requests = mutableListOf<GameContentRequest>()
         val client = object : GameClient, GameContent {
-            override fun snapshot() = GameSnapshot(settings = listOf(
+            override fun snapshot() = GameSnapshot(phase = when {
+                connecting -> GamePhase.CONNECTING
+                room != null -> GamePhase.ROOM
+                else -> GamePhase.MENU
+            },
+                room = room, maps = listOf(GameMap(sandbox, "Big Island")), settings = listOf(
                 GameSetting("showUnitWaypoints", "Waypoints", "true", SettingKind.BOOLEAN),
                 GameSetting("showHp", "Health", "false", SettingKind.BOOLEAN)))
             override fun subscribe(listener: GameListener) = Subscription {}
@@ -32,14 +43,18 @@ object OriginalNativeCheck {
             }
             override fun content() = GameContentSnapshot(
                 capabilities = setOf(GameContentCapability.SCENARIOS, GameContentCapability.MODS,
-                    GameContentCapability.KEY_BINDINGS, GameContentCapability.CHANGE_KEY_BINDINGS),
+                    GameContentCapability.KEY_BINDINGS, GameContentCapability.CHANGE_KEY_BINDINGS) +
+                    if (directory) setOf(GameContentCapability.SERVER_DIRECTORY) else emptySet(),
+                servers = if (directory) listOf(server, server.copy(id = "relay", unavailableReason = "需要中转")) else emptyList(),
                 keyBindings = listOf(GameContentSnapshot.KeyBinding("up", "Move & pan", listOf(GameContentSnapshot.KeyStroke("W"), null))),
                 scenarios = maps.map { GameContentSnapshot.Scenario(it.name, it.nameWithoutExtension,
-                    GameContentSnapshot.ScenarioKind.CAMPAIGN, "maps/normal/${it.name}") },
+                    GameContentSnapshot.ScenarioKind.CAMPAIGN, "maps/normal/${it.name}") } +
+                    GameContentSnapshot.Scenario("editor", "Big Island", GameContentSnapshot.ScenarioKind.SANDBOX, sandbox),
                 mods = listOf(GameContentSnapshot.Mod("m", "模组 A", true, true)))
             override fun request(request: GameContentRequest, completion: (GameContentResult) -> Unit) {
                 requests += request
-                completion(GameContentResult.Success)
+                if (request == GameContentRequest.RefreshServers) refreshResult = completion
+                else completion(GameContentResult.Success)
             }
         }
         val host = object : UiHost {
@@ -68,11 +83,13 @@ object OriginalNativeCheck {
         }
         val bindings = OriginalKeyBindings(client, host, dom)
         lateinit var interpreter: OriginalGameScripts
+        lateinit var multiplayer: OriginalMultiplayer
         interpreter = OriginalGameScripts(client, dom, { name, params ->
             when (name) {
                 "isDesktop" -> true
                 "isIOS", "isMobile", "isLinux", "isMac", "isVersionBeta" -> false
                 "getVersionName" -> "1.15"
+                "i" -> checkNotNull(translations.getProperty(params.first() as String))
                 "fullVersionOnlyStyle" -> ""
                 "onShowNewScreen", "setPageMinWidthAndHeight" -> null
                 "showKeyBinding" -> bindings.show()
@@ -81,9 +98,10 @@ object OriginalNativeCheck {
                     val path = params.first() as String
                     bindings.reset()
                     dom.openDocument(path)
+                    multiplayer.loaded("gui/$path")
                     interpreter.documentLoaded(path)
                 }
-                else -> error("Unexpected script $name")
+                else -> multiplayer.invoke(name, params)
             }
         }, { error(it) })
         val callbacks = object : RmlCallbacks {
@@ -125,6 +143,7 @@ object OriginalNativeCheck {
             override fun setTransform(matrix: FloatArray?) = Unit
             override fun keyboard(visible: Boolean) = Unit
         }
+        multiplayer = OriginalMultiplayer(client, dom, { callbacks.readFile("gui/$it").toString(Charsets.UTF_8) }) { commands += it }
         fun open(page: String, mode: String? = null) {
             drawn.clear()
             boxes.clear()
@@ -173,8 +192,106 @@ object OriginalNativeCheck {
             interpreter.execute(select)
             check(bindings.keyDown(Input.Keys.FORWARD_DEL))
             check(requests.single() == GameContentRequest.BindKey("up", 0, null))
+            open("sandboxOptions", sandbox)
+            check(interpreter.evaluate("mode") == sandbox) { "打开沙盒时不应自动切到选图页" }
+            interpreter.execute("showSandboxMapSelect()")
+            while (events.isNotEmpty()) interpreter.execute(events.removeFirst())
+            check("sandboxOptions.rml" in dom.getInnerRml("mapHolder").orEmpty())
+            open("sandboxOptions", sandbox)
+            interpreter.execute("loadConfigAndStartNewSandbox(mode)")
+            check(requests.last() == GameContentRequest.StartScenario("editor", 0))
             open("multiplayerLobby")
             check(dom.getAttribute("refreshButton", "disabled") != null)
+            directory = true
+            open("multiplayerLobby")
+            val refresh = checkNotNull(dom.getAttribute("refreshButton", "onclick"))
+            interpreter.execute(refresh)
+            check(requests.count { it == GameContentRequest.RefreshServers } == 1)
+            val oldRefresh = checkNotNull(refreshResult)
+            open("mainMenu")
+            oldRefresh(GameContentResult.Success)
+            multiplayer.update()
+            open("multiplayerLobby")
+            checkNotNull(refreshResult)(GameContentResult.Rejected("目录<离线>"))
+            multiplayer.update()
+            check("离线" in dom.getInnerRml("serverListData").orEmpty())
+            interpreter.execute(refresh)
+            checkNotNull(refreshResult)(GameContentResult.Success)
+            multiplayer.update()
+            val rows = checkNotNull(dom.getInnerRml("serverListData"))
+            check("mp.server(0)" in rows && "mp.server(1)" !in rows && "<b>" !in rows && "1/4" in rows) { rows }
+            dom.setAttribute("username", "value", " Desktop ")
+            interpreter.execute("mp.server(0)")
+            check(server.address == dom.getAttribute("joinAddress", "value"))
+            dom.setAttribute("joinPassword", "value", "discard")
+            check(multiplayer.key(true))
+            interpreter.execute("directJoinPopup()")
+            check(dom.getAttribute("joinPassword", "value").isNullOrEmpty())
+            dom.setAttribute("joinAddress", "value", "localhost:5123")
+            dom.setAttribute("joinPassword", "value", "test")
+            interpreter.execute("joinServer(getValueById('joinAddress'))")
+            check(commands.last() == GameCommand.JoinServer("localhost:5123", "Desktop", "test"))
+            connecting = true
+            multiplayer.connecting()
+            check(multiplayer.key(true) && commands.last() == GameCommand.CancelJoin)
+            connecting = false
+            multiplayer.disconnected()
+            check(dom.getAttribute("joinAddress", "value") == "localhost:5123")
+            check(dom.getAttribute("joinPassword", "value").isNullOrEmpty())
+            check(multiplayer.key(false) && commands.last() == GameCommand.JoinServer("localhost:5123", "Desktop"))
+            multiplayer.message("连接失败", failure = true)
+            multiplayer.disconnected()
+            check("连接失败" in dom.getInnerRml("mpError").orEmpty())
+            check(dom.getAttribute("joinAddress", "value") == "localhost:5123")
+            interpreter.execute("closePopup(); createAndShowPopup('multiplayerLobby_hostgame.rml', null, 'Host game')")
+            dom.setAttribute("password", "value", "test")
+            interpreter.execute(checkNotNull(dom.getAttribute("button_private", "onclick")))
+            check(commands.last() == GameCommand.HostRoom("Desktop", "test", false, false))
+            room = RoomSnapshot(true, RoomOptions(sandbox, startingCredits = 4, noNukes = true),
+                listOf(PlayerSnapshot(1, "<b>Test</b>", 1, true, false)), true)
+            open("battleroom")
+            check("mp.multiplayerStart" in dom.getInnerRml("roomActions").orEmpty())
+            check("<b>" !in dom.getInnerRml("tableListData").orEmpty())
+            interpreter.execute("mp.gameOptionsGet()")
+            RmlNative.render(handle)
+            check(dom.getAttribute("startingCredits", "value") == "4")
+            dom.setAttribute("fogMode", "value", "1")
+            interpreter.execute(checkNotNull(dom.getAttribute("button_apply", "onclick")))
+            check(commands.last() == GameCommand.ConfigureRoom(room.options.copy(fog = 1))) { commands.last() }
+            val previous = room
+            room = room.copy(options = room.options.copy(startingUnits = 101, incomeMultiplier = 1.25f))
+            interpreter.execute("mp.gameOptionsGet()")
+            RmlNative.render(handle)
+            interpreter.execute(checkNotNull(dom.getAttribute("button_apply", "onclick")))
+            check(commands.last() == GameCommand.ConfigureRoom(room.options)) { "不能覆盖已有自定义规则 ${commands.last()}" }
+            room = previous
+            interpreter.execute("mp.showPlayerConfigForSelf()")
+            dom.setAttribute("playerTeam", "value", "-3")
+            interpreter.execute("mp.team(1)")
+            check(commands.last() == GameCommand.SetPlayerTeam(1, -3, true))
+            dom.setAttribute("chatMessageInline", "value", "Ready")
+            multiplayer.message("<button onclick='exit()'>chat</button>")
+            check("<button" !in dom.getInnerRml("chatLogHistory").orEmpty())
+            check(multiplayer.key(false) && commands.last() == GameCommand.SendChat("Ready"))
+            interpreter.execute("mp.showMapSelect(); mp.map(0); mp.multiplayerStart()")
+            check(commands.takeLast(2) == listOf(GameCommand.ConfigureRoom(room.options), GameCommand.StartGame))
+            room = room.copy(localIsHost = false, canStart = false)
+            multiplayer.refresh()
+            check("mp.multiplayerStart" !in dom.getInnerRml("roomActions").orEmpty())
+            val beforeLeave = commands.size
+            check(multiplayer.key(true) && commands.size == beforeLeave)
+            check("mp.disconnect()" in dom.getInnerRml("mpDialog").orEmpty())
+            check(multiplayer.key(true) && commands.size == beforeLeave)
+            check(dom.getInnerRml("mpDialog").isNullOrBlank())
+            interpreter.execute("mp.multiplayerBackPrompt(); mp.disconnect()")
+            check(commands.size == beforeLeave + 1 && commands.last() == GameCommand.LeaveGame())
+            room = null
+            directory = false
+            connecting = true
+            open("multiplayerLobby")
+            check("cancelJoin()" in dom.getInnerRml("mpDialog").orEmpty())
+            check(multiplayer.key(true) && commands.last() == GameCommand.CancelJoin)
+            connecting = false
             check(errors.isEmpty()) { errors.size }
             println("PASS: original RmlUi documents, ${maps.size} campaign maps, thumbnails, mods, checkbox input, key bindings and lobby")
         } finally { RmlNative.destroy(handle) }
@@ -301,6 +418,35 @@ object OriginalNativeCheck {
             checkNotNull(inputResult)("late.example")
             draw()
             check(commands.size == before) { "重新打开同一页面后执行了旧输入 $commands" }
+            check("直接加入" in dom.getInnerRml("page").orEmpty() && "late.example" !in dom.getInnerRml("page").orEmpty())
+            tap(400, 185)
+            check("创建私有房间" in dom.getInnerRml("page").orEmpty())
+            tap(400, 80)
+            menu.bind(handle)
+            checkNotNull(inputResult)("old")
+            draw()
+            check("未设置" in dom.getInnerRml("page").orEmpty())
+            tap(400, 80)
+            checkNotNull(inputResult)("secret")
+            draw()
+            check("secret" !in dom.getInnerRml("page").orEmpty())
+            tap(400, 185)
+            check(commands.last() == GameCommand.HostRoom(mobile.snapshot().playerName, "secret"))
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            directory = true
+            menu.snapshot(mobile.snapshot())
+            draw()
+            tap(400, 300)
+            check("localhost:5123" in dom.getInnerRml("page").orEmpty()) { dom.getInnerRml("page").orEmpty() }
+            tap(400, 185)
+            check(commands.last() == GameCommand.JoinServer(server.address, mobile.snapshot().playerName))
+            tap(400, 130)
+            checkNotNull(inputResult)("secret")
+            draw()
+            tap(400, 185)
+            check(commands.last() == GameCommand.JoinServer(server.address, mobile.snapshot().playerName, "secret"))
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
             menu.input(UiInput.KeyDown(Input.Keys.BACK))
             draw()
             tap(400, 395)
@@ -309,10 +455,50 @@ object OriginalNativeCheck {
             check(drawn.any { it.endsWith("help2.png") })
             tap(20, 20)
             check(menu.page == GamePage.MAIN_MENU)
+            commands.clear()
+            room = RoomSnapshot(true, RoomOptions(sandbox), listOf(PlayerSnapshot(1, "测试", 0, true, false)), true)
+            menu.snapshot(mobile.snapshot())
+            draw()
+            check(menu.page == GamePage.ROOM)
+            tap(400, 130)
+            tap(400, 126)
+            check("1.5×" in dom.getInnerRml("page").orEmpty()) { dom.getInnerRml("page").orEmpty() }
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
+            check(commands.isEmpty() && "1.5×" !in dom.getInnerRml("page").orEmpty())
+            tap(400, 130)
+            tap(400, 126)
+            tap(400, 433)
+            draw()
+            check(commands.single() == GameCommand.ConfigureRoom(room.options.copy(incomeMultiplier = 1.5f))) { commands }
+            tap(400, 245)
+            tap(400, 183)
+            check(commands.last() == GameCommand.SetPlayerTeam(1, 1)) { commands }
+            val beforeLeave = commands.size
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
+            check(commands.size == beforeLeave && "确认离开" in dom.getInnerRml("page").orEmpty())
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
+            check(commands.size == beforeLeave && "离开房间" in dom.getInnerRml("page").orEmpty())
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
+            tap(400, 185)
+            check(commands.last() == GameCommand.LeaveGame()) { "确认离开未命中 $commands" }
+            room = null
+            menu.snapshot(mobile.snapshot())
             RmlNative.resize(handle, 1280, 720, 2f)
             draw()
             tap(640, 225)
             check(menu.page == GamePage.SINGLE_PLAYER) { "紧凑横屏主菜单不可点击" }
+            connecting = true
+            val restored = AndroidMenu(mobile, touchHost, translations)
+            restored.bind(handle)
+            restored.update()
+            check("取消连接" in dom.getInnerRml("page").orEmpty())
+            restored.input(UiInput.KeyDown(Input.Keys.BACK))
+            check(commands.last() == GameCommand.CancelJoin)
+            restored.close()
             check(errors.isEmpty()) { errors }
             println("PASS: Android RmlUi touch, map grid, drag, back, pause, settings retry, help and compact landscape")
         } finally { RmlNative.destroy(handle) }

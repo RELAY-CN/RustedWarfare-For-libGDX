@@ -22,11 +22,13 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
     private var native = 0L
     private var paused = false
     private var document = "gui/mainMenu.rml"
+    private var pageGeneration = 0L
     private val history = ArrayDeque<String>()
     private val scripts = ArrayDeque<String>()
     private val translations = Properties()
     private lateinit var interpreter: OriginalGameScripts
     private lateinit var bindings: OriginalKeyBindings
+    private lateinit var multiplayer: OriginalMultiplayer
     private var minWidth = 0f
     private var minHeight = 0f
     private var scale = 1f
@@ -44,6 +46,7 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         if (androidAssets != null) mobile = AndroidMenu(client, host, translations)
         else {
             bindings = OriginalKeyBindings(client, host, this)
+            multiplayer = OriginalMultiplayer(client, this, { readResource("gui/$it").toString(Charsets.UTF_8) }, ::submit)
             interpreter = OriginalGameScripts(client, this, ::invoke) { message -> host.post(Runnable { Gdx.app.error("OriginalRmlUi", message) }) }
         }
         createContext()
@@ -64,7 +67,12 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
             resize(host.width, host.height)
             menu.bind(native)
         } else {
-            open(document, false)
+            val page = when (state.phase) {
+                GamePhase.ROOM -> "battleroom.rml"
+                GamePhase.CONNECTING -> "multiplayerLobby.rml"
+                else -> document
+            }
+            open(page, false)
             drainScripts()
         }
     }
@@ -95,6 +103,7 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         "isVersionBeta" -> false
         "getVersionName" -> "1.15"
         "fullVersionOnlyStyle" -> ""
+        "i" -> checkNotNull(translations.getProperty(args.single() as String))
         "open", "openAfterHelpPopup", "openIfNotDemo" -> { open(args.first() as String); null }
         "delayedOpenNoHistory" -> { open(args.first() as String, false); null }
         "backOrClose", "back" -> {
@@ -104,7 +113,7 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         }
         "showKeyBinding" -> bindings.show()
         "selectKey" -> bindings.select(args)
-        "exit" -> host.requestExit()
+        "exit" -> if (state.phase == GamePhase.PAUSED) submit(GameCommand.LeaveGame()) else host.requestExit()
         "askQuitGame" -> if (state.phase == GamePhase.PAUSED) submit(GameCommand.ResumeGame) else host.requestExit()
         "resumeNonMenu", "resume" -> { submit(GameCommand.ResumeGame); null }
         "setPageMinWidthAndHeight" -> {
@@ -115,7 +124,7 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
             null
         }
         "onShowNewScreen" -> { Gdx.input.setOnscreenKeyboardVisible(false); null }
-        else -> error("Original RML script is not implemented: $name($args), document=$document")
+        else -> multiplayer.invoke(name, args)
     }
 
     private fun open(path: String, remember: Boolean = true) {
@@ -125,6 +134,14 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         RmlNative.loadDocumentPath(native, next)
         if (remember) history.addLast(document)
         document = next
+        pageGeneration++
+        multiplayer.loaded(next)
+        if (next == "gui/mainMenu.rml" && state.phase == GamePhase.PAUSED) {
+            // 对局尚未退出时禁止重复开局，保留设置、继续和离开对局。
+            for (id in listOf("singlePlayerButton", "multiplayerButton", "modsButton"))
+                setAttribute(id, "style", "display:none;")
+            setInnerRml("exitButton", "<p>返回主菜单</p>")
+        }
         bindings.reset()
         // 没有声明最小尺寸的菜单也需要容纳原版居中标题和底部按钮。
         minWidth = 800f
@@ -156,24 +173,48 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         }
     }
 
-    private fun submit(command: GameCommand) = client.submit(command) { result ->
-        if (result is CommandResult.Rejected) Gdx.app.error("OriginalRmlUi", result.message)
+    private fun submit(command: GameCommand) {
+        val generation = pageGeneration
+        client.submit(command) { result ->
+            if (result is CommandResult.Rejected) host.post(Runnable {
+                Gdx.app.error("OriginalRmlUi", result.message)
+                if (native != 0L && !paused && generation == pageGeneration) multiplayer.message(result.message, failure = true)
+            })
+        }
     }
 
     /** 暂停时重新计算原版“继续”按钮，清除开局前的选图历史。 */
     override fun onSnapshot(snapshot: GameSnapshot) {
-        val enteringPause = state.phase != GamePhase.PAUSED && snapshot.phase == GamePhase.PAUSED
+        val previous = state.phase
         state = snapshot
         mobile?.let { return it.snapshot(snapshot) }
-        if (enteringPause) {
-            history.clear()
-            open("mainMenu.rml", false)
+        if (native == 0L) return
+        when {
+            snapshot.phase == GamePhase.ROOM -> {
+                if (document != "gui/battleroom.rml") {
+                    history.clear()
+                    open("battleroom.rml", false)
+                } else multiplayer.refresh()
+            }
+            snapshot.phase == GamePhase.CONNECTING && document == "gui/multiplayerLobby.rml" -> multiplayer.connecting()
+            previous == GamePhase.CONNECTING && snapshot.phase == GamePhase.MENU -> multiplayer.disconnected()
+            snapshot.phase == GamePhase.PAUSED && previous != snapshot.phase ||
+                snapshot.phase == GamePhase.MENU && previous in listOf(GamePhase.PAUSED, GamePhase.PLAYING, GamePhase.ROOM) -> {
+                history.clear()
+                open(if (previous == GamePhase.ROOM) "multiplayerLobby.rml" else "mainMenu.rml", false)
+            }
         }
     }
     /** 在移动页面显示事件，同时保留宿主错误日志。 */
     override fun onEvent(event: GameEvent) {
         mobile?.event(event)
         if (event is GameEvent.Error) Gdx.app.error("OriginalRmlUi", event.message)
+        if (mobile == null && native != 0L && state.phase != GamePhase.PLAYING) when (event) {
+            is GameEvent.Chat -> multiplayer.message("${event.playerName}　${event.message}")
+            is GameEvent.Notice -> multiplayer.message("${event.title}　${event.message}")
+            is GameEvent.Error -> multiplayer.message(event.message, failure = true)
+            is GameEvent.Loading -> Unit
+        }
     }
     /** 原生上下文有效且宽高均为正值时，同步渲染器和文档的布局尺寸。 */
     override fun resize(width: Int, height: Int) {
@@ -193,6 +234,7 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         val menu = mobile
         if (menu != null) menu.update() else {
             interpreter.update(deltaSeconds)
+            multiplayer.update()
             drainScripts()
         }
         val target = renderer!!
@@ -207,6 +249,8 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         val back = event is UiInput.KeyDown && (event.keyCode == Input.Keys.ESCAPE || event.keyCode == Input.Keys.BACK)
         if (state.phase == GamePhase.PLAYING) { if (back) submit(GameCommand.PauseGame); return back }
         if (event is UiInput.KeyDown && bindings.keyDown(event.keyCode)) return true
+        if (event is UiInput.KeyDown && (back || event.keyCode == Input.Keys.ENTER || event.keyCode == Input.Keys.NUMPAD_ENTER) &&
+            multiplayer.key(back)) return true
         when (event) {
             is UiInput.KeyDown -> if (back) RmlNative.escape(native) else RmlNative.key(native, event.keyCode, true)
             is UiInput.KeyUp -> RmlNative.key(native, event.keyCode, false)

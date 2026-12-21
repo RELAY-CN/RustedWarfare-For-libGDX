@@ -136,12 +136,12 @@ class AndroidGameApplication(
         plugins.beforeFrame(delta)
         renderer.beginFrame()
         try {
+            val phase = plugins.client.snapshot().phase
+            // 退局后引擎可能不再绘制背景，透明菜单不能沿用上一帧的字形和按钮。
+            if (phase != GamePhase.PLAYING) ScreenUtils.clear(0.06f, 0.09f, 0.12f, 1f)
             // 单机暂停停止模拟；联网菜单仍需推进协议和服务器同步。
-            if (plugins.client.snapshot().phase != GamePhase.PAUSED || engine.bU.C && !engine.bU.G) {
+            if (phase != GamePhase.PAUSED || engine.bU.C && !engine.bU.G) {
                 engine.a(delta * 60f,(delta * 1000f).toInt())
-            } else {
-                // 暂停后引擎不再重绘背景，清掉上一帧的半透明菜单。
-                ScreenUtils.clear(0.06f, 0.09f, 0.12f, 1f)
             }
         } finally { renderer.endFrame() }
         client.refresh()
@@ -172,7 +172,8 @@ class AndroidGameApplication(
         Gdx.input.getTextInput(object : Input.TextInputListener {
             override fun input(text: String) = post(Runnable { completed(text) })
             override fun canceled() = post(Runnable { completed(null) })
-        },title,initialText,"")
+        }, title, initialText, "", if (PasswordInput.isPassword(title)) Input.OnscreenKeyboardType.Password
+            else Input.OnscreenKeyboardType.Default)
     }
     /** 在安卓主线程请求结束当前 Activity。 */
     override fun requestExit() { activity.runOnUiThread { activity.finish() } }
