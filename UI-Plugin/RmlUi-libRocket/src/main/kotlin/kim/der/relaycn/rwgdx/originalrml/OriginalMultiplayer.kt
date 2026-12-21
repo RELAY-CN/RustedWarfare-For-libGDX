@@ -8,6 +8,8 @@ internal fun multiplayerDocument(source: String): String {
     val room = "id=\"battleroomPage\"" in source
     if (!room && "id=\"serverListData\"" !in source) return source
     val page = if (!room) source.replace(" onscroll=\"checkServerListScroll()\"", "")
+        // 大厅会在进入时自动刷新目录，断线提示需留在列表更新范围之外。
+        .replace("""<div id="serverListData">""", """<div id="lobbyMessage" style="color:#ffc785; word-break:break-word;"></div><div id="serverListData">""")
         .replace("refreshServerList(", "mp.refreshServers(")
         .replace(">Direct Join<", ">直接加入<").replace(">Host</button>", ">创建房间</button>")
         .replace(">Host</div>", ">房主</div>").replace(">Map</div>", ">地图</div>")
@@ -172,7 +174,7 @@ internal class OriginalMultiplayer(
                 if (messages.size > 80) messages.removeLast()
                 renderChat()
             }
-            dom.getInnerRml("serverListData") != null -> dom.setInnerRml("serverListData", escaped)
+            dom.getInnerRml("lobbyMessage") != null -> dom.setInnerRml("lobbyMessage", escaped)
         }
     }
 

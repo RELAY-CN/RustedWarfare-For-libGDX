@@ -210,7 +210,7 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         mobile?.event(event)
         if (event is GameEvent.Error) Gdx.app.error("OriginalRmlUi", event.message)
         if (mobile == null && native != 0L && state.phase != GamePhase.PLAYING) when (event) {
-            is GameEvent.Chat -> multiplayer.message("${event.playerName}　${event.message}")
+            is GameEvent.Chat -> if (state.phase == GamePhase.ROOM) multiplayer.message("${event.playerName}　${event.message}")
             is GameEvent.Notice -> multiplayer.message("${event.title}　${event.message}")
             is GameEvent.Error -> multiplayer.message(event.message, failure = true)
             is GameEvent.Loading -> Unit

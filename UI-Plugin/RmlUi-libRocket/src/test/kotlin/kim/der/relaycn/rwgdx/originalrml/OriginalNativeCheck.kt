@@ -216,8 +216,11 @@ object OriginalNativeCheck {
             multiplayer.update()
             check("离线" in dom.getInnerRml("serverListData").orEmpty())
             interpreter.execute(refresh)
+            multiplayer.message("服务器断开连接<b>测试</b>", failure = true)
             checkNotNull(refreshResult)(GameContentResult.Success)
             multiplayer.update()
+            val notice = dom.getInnerRml("lobbyMessage").orEmpty()
+            check("服务器断开连接" in notice && "<b>" !in notice) { "目录刷新覆盖了断线提示或解析了外部标记：$notice" }
             val rows = checkNotNull(dom.getInnerRml("serverListData"))
             check("mp.server(0)" in rows && "mp.server(1)" !in rows && "<b>" !in rows && "1/4" in rows) { rows }
             dom.setAttribute("username", "value", " Desktop ")
