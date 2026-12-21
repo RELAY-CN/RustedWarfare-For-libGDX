@@ -25,6 +25,9 @@ import kim.der.relaycn.rwframework.ui.GameCommand;
 import kim.der.relaycn.rwframework.ui.GameContentCapability;
 import kim.der.relaycn.rwframework.ui.GameContentResult;
 import kim.der.relaycn.rwframework.ui.GameContentSnapshot;
+import kim.der.relaycn.rwframework.ui.GameEvent;
+import kim.der.relaycn.rwframework.ui.GameListener;
+import kim.der.relaycn.rwframework.ui.GameSnapshot;
 import kim.der.relaycn.rwframework.ui.UiHost;
 import kim.der.relaycn.rwgdx.host.ServerDirectory;
 import kim.der.relaycn.rwgdx.host.PasswordInput;
@@ -44,6 +47,8 @@ public final class DesktopLifecycleTest {
         callbackStaysWithOriginalApplication();
         cancellationClosesSocketWhenCallbackFails();
         cleanupContinuesAfterInputAndClientFailures();
+        disconnectBeforeRegistration();
+        lobbyCallbacksRespectOriginalSemantics();
         rejectionStaysWithOriginalConnection();
         lateCancelKeepsJoinedSession();
         queuedPromptStaysWithOriginalConnection();
@@ -299,21 +304,62 @@ public final class DesktopLifecycleTest {
         return client;
     }
 
+    private static void disconnectBeforeRegistration() throws Exception {
+        var fixture = new CallbackFixture();
+        Object peer = fixture.startSession();
+        fixture.finishSession();
+        // 房主没有出站连接。访客未通过密码校验时，原版断线通知没有玩家名。
+        fixture.disconnect(peer, null);
+        check(fixture.queue.isEmpty(), "未注册访客离开时不应中断房主");
+        Object current = fixture.startSession();
+        fixture.disconnect(current, null);
+        fixture.disconnect(current, null);
+        fixture.drain();
+        check(fixture.completions.get() == 2 && get(fixture.client, "activeSocket") == null &&
+            new CommandResult.Rejected("服务器断开连接").equals(fixture.lastResult),
+            "握手期间断线应只拒绝一次并释放连接");
+    }
+
+    private static void lobbyCallbacksRespectOriginalSemantics() throws Exception {
+        var fixture = new CallbackFixture();
+        Object peer = fixture.startSession();
+        var events = new ArrayList<GameEvent>();
+        fixture.client.subscribe(new GameListener() {
+            public void onSnapshot(GameSnapshot snapshot) {}
+            public void onEvent(GameEvent event) { events.add(event); }
+        });
+        var callbacks = fixture.callbackType;
+        var connection = fixture.connectionType;
+        var joined = callbacks.getMethod("c", connection, String.class, String.class);
+        joined.invoke(fixture.callback, peer, "玩家", null);
+        joined.invoke(fixture.callback, peer, "玩家", "旧名");
+        var chat = callbacks.getMethod("a", int.class, String.class, String.class, connection);
+        chat.invoke(fixture.callback, -1, null, "游戏开始", null);
+        chat.invoke(fixture.callback, 1, "玩家", "就绪", peer);
+        callbacks.getMethod("b", connection, String.class, String.class)
+            .invoke(fixture.callback, peer, "玩家", "就绪");
+        fixture.drain();
+        check(List.of(new GameEvent.Chat(-1, "系统", "游戏开始", false),
+            new GameEvent.Chat(1, "玩家", "就绪", false)).equals(events),
+            "注册信息混入聊天或房主重复收到了玩家消息");
+    }
+
     private static void rejectionStaysWithOriginalConnection() throws Exception {
         CallbackFixture fixture = new CallbackFixture();
         Object original = fixture.startSession();
-        fixture.reject(original, "queued rejection");
+        fixture.disconnect(original, "旧玩家");
         fixture.finishSession();
         Object replacement = fixture.startSession();
         fixture.drain();
-        fixture.reject(original, "late rejection");
+        fixture.disconnect(original, "旧玩家");
         fixture.drain();
         check(fixture.completions.get() == 1, "旧拒绝结束了新连接");
         check(get(fixture.client, "activeSocket") == get(replacement, "d"), "旧拒绝清除了新连接身份");
-        fixture.reject(replacement, "current rejection");
+        fixture.disconnect(replacement, "新玩家");
         fixture.drain();
         check(fixture.completions.get() == 2 && get(fixture.client, "joinCompletion") == null,
             "当前连接拒绝未交付");
+        check(new CommandResult.Rejected("服务器断开连接").equals(fixture.lastResult), "不能将玩家名用作断线原因");
     }
 
     private static void lateCancelKeepsJoinedSession() throws Exception {
@@ -411,6 +457,7 @@ public final class DesktopLifecycleTest {
         final List<Runnable> queue = new ArrayList<>();
         final List<Function1<String, Unit>> answers = new ArrayList<>();
         String title;
+        CommandResult lastResult;
         final AtomicInteger completions = new AtomicInteger();
         final Object callback;
         final Class<?> connectionType = Class.forName("com.corrodinggames.rts.gameFramework.j.c");
@@ -445,8 +492,8 @@ public final class DesktopLifecycleTest {
             callback = constructor.newInstance(client);
         }
 
-        void reject(Object connection, String message) throws Exception {
-            callbackType.getMethod("b", connectionType, String.class).invoke(callback, connection, message);
+        void disconnect(Object connection, String playerName) throws Exception {
+            callbackType.getMethod("b", connectionType, String.class).invoke(callback, connection, playerName);
         }
 
         void prompt(RecordingPrompt prompt) throws Exception {
@@ -463,6 +510,7 @@ public final class DesktopLifecycleTest {
             set(client, "joinGeneration", (Long) get(client, "joinGeneration") + 1);
             set(client, "joinDeadline", Long.MAX_VALUE);
             set(client, "joinCompletion", (Function1<CommandResult, Unit>) result -> {
+                lastResult = result;
                 completions.incrementAndGet(); return Unit.INSTANCE;
             });
             return connection;

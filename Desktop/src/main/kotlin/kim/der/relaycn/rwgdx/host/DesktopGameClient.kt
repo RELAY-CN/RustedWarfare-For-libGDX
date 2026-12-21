@@ -108,13 +108,11 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
             }
             override fun c() = dispatch { refresh() }
             override fun a(player: Player) = dispatch { refresh() }
-            override fun a(id: Int, name: String, text: String, connection: c?) =
-                dispatch { emit(GameEvent.Chat(id, name, text)) }
-            override fun b(connection: c?, name: String, text: String) =
-                dispatch { emit(GameEvent.Notice(name, text)); refresh() }
-            override fun c(connection: c?, name: String, text: String) =
-                dispatch { emit(GameEvent.Notice(name, text)); refresh() }
-            override fun b(connection: c?, message: String) {
+            // 只展示原版已入聊天队列的消息，避免把房主收包和玩家注册回调再显示一次。
+            override fun a(id: Int, name: String?, text: String, connection: c?) =
+                dispatch { emit(GameEvent.Chat(id, name ?: "系统", text)) }
+            // 原版传来的是玩家名。密码握手超时等未注册连接没有玩家对象。
+            override fun b(connection: c?, playerName: String?) {
                 val socket = connection?.d ?: return
                 val generation = synchronized(connectionLock) {
                     // 旧连接可能在新入房开始后才通知断线，不能只捕获当前代次。
@@ -122,7 +120,13 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
                     joinGeneration
                 }
                 dispatchConnection(socket, generation) {
-                    finishJoin(CommandResult.Rejected(message)); emit(GameEvent.Error(message)); refresh()
+                    val message = "服务器断开连接"
+                    // 原版只移除连接。候场断线和主动离房共用网络清理与菜单背景恢复，已开局则保留战场。
+                    val net = engine.bX
+                    if (net.B && !net.aW && !hasGame()) execute(GameCommand.LeaveGame(message))
+                    else finishJoin(CommandResult.Rejected(message))
+                    refresh()
+                    emit(GameEvent.Error(message))
                 }
             }
             override fun a(prompt: ae) {
@@ -420,7 +424,7 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
         directory.poll(System.nanoTime())
         val net = engine.bX
         // TCP 建连不代表握手完成；服务器分配本地玩家后才报告成功。
-        if (joinCompletion != null && net.B && net.z != null) finishJoin(CommandResult.Success)
+        if (joinCompletion != null && net.B && net.z != null && net.aM.isNotEmpty()) finishJoin(CommandResult.Success)
         if (joinCompletion != null && System.nanoTime() >= joinDeadline) {
             cancelJoin("等待入房握手超时")
         }
