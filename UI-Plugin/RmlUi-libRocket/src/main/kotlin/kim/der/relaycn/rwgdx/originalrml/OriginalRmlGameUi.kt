@@ -63,6 +63,7 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         renderer = target
         target.resize(host.width.coerceAtLeast(1), host.height.coerceAtLeast(1))
         native = RmlNative.create(target, GameFonts.resolve().readBytes(), host.width.coerceAtLeast(1), host.height.coerceAtLeast(1), host.density.coerceAtLeast(1f))
+        if (menu == null) loadOriginalFonts(native)
         if (menu != null) {
             resize(host.width, host.height)
             menu.bind(native)

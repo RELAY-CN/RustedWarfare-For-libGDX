@@ -14,6 +14,7 @@ import javax.imageio.ImageIO
 object OriginalNativeCheck {
     @JvmStatic fun main(args: Array<String>) {
         val root = File(args.single())
+        OriginalFontCheck.verify(root)
         val translations = Properties()
         for (locale in listOf("", "_zh_cn")) {
             File(root, "assets/translations/Strings$locale.properties").reader().use { translations.load(it) }
@@ -108,7 +109,9 @@ object OriginalNativeCheck {
             var id = 1L
             override fun readFile(path: String): ByteArray {
                 val name = originalResourcePath(path)
-                val source = File(root, originalInternalPath(name, true)).readText()
+                val bytes = File(root, originalInternalPath(name, true)).readBytes()
+                if (!name.endsWith(".rml") && !name.endsWith(".rcss")) return bytes
+                val source = bytes.toString(Charsets.UTF_8)
                 return (if (name.endsWith(".rcss")) originalStyle(source) else originalDocument(source) {
                     if (it.startsWith("i:")) checkNotNull(translations.getProperty(it.drop(2))) { it }
                     else interpreter.evaluate(it)?.toString().orEmpty()
@@ -156,6 +159,7 @@ object OriginalNativeCheck {
         }
         handle = RmlNative.create(callbacks, File(root, "font/DroidSansFallback.ttf").readBytes(), host.width, host.height, host.density)
         try {
+            loadOriginalFonts(handle)
             open("mainMenu")
             check("res/drawable/title.png" in drawn)
             open("singleplayer")
@@ -506,4 +510,5 @@ object OriginalNativeCheck {
             println("PASS: Android RmlUi touch, map grid, drag, back, pause, settings retry, help and compact landscape")
         } finally { RmlNative.destroy(handle) }
     }
+
 }

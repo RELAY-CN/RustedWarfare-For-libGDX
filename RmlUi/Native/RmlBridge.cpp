@@ -196,7 +196,7 @@ struct Session final : Rml::RenderInterface, Rml::SystemInterface, Rml::FileInte
         initialized = Rml::Initialise();
         if (!initialized || failed) throw std::runtime_error("RmlUi initialization failed");
         Rml::Factory::RegisterEventListenerInstancer(&scriptInstancer);
-        if (!Rml::LoadFontFace({font.data(),font.size()}, "Droid Sans Fallback", Rml::Style::FontStyle::Normal))
+        if (!Rml::LoadFontFace({font.data(),font.size()}, "Droid Sans Fallback", Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Auto, true))
             throw std::runtime_error("RmlUi font loading failed");
         context = Rml::CreateContext("rw-rmlui", {width,height});
         if (!context) throw std::runtime_error("RmlUi context creation failed");
@@ -393,6 +393,21 @@ JNIEXPORT jlong JNICALL JNI_NAME(create)(JNIEnv* e,jclass,jobject cb,jbyteArray 
 JNIEXPORT void JNICALL JNI_NAME(render)(JNIEnv* e,jclass,jlong h) {
     boundary(e,[&] { auto& s=require(h); if(!s.context->Update()) throw std::runtime_error("RmlUi update failed");
         if(!s.failed && !s.context->Render()) throw std::runtime_error("RmlUi render failed"); });
+}
+JNIEXPORT void JNICALL JNI_NAME(loadFontFace)(JNIEnv* e,jclass,jlong h,jstring path,jstring family,jstring style,jint weight,jboolean fallback) {
+    boundary(e,[&] {
+        auto& s=require(h);
+        const auto source=utf8(e,path), name=utf8(e,family), faceStyle=utf8(e,style);
+        if(e->ExceptionCheck()) return;
+        if(source.empty() || name.empty()) throw std::invalid_argument("Font path and family are required");
+        if(faceStyle!="normal" && faceStyle!="italic") throw std::invalid_argument("Invalid font style: "+faceStyle);
+        if(weight<1 || weight>1000) throw std::invalid_argument("Invalid font weight");
+        // 路径加载复用 FileInterface，并由 RmlUi 管理字体副本的生命周期。
+        const bool loaded=Rml::LoadFontFace(source,name,
+            faceStyle=="italic"?Rml::Style::FontStyle::Italic:Rml::Style::FontStyle::Normal,
+            static_cast<Rml::Style::FontWeight>(weight),static_cast<bool>(fallback));
+        if(!loaded || s.failed) throw std::runtime_error("RmlUi font loading failed: "+source);
+    });
 }
 JNIEXPORT void JNICALL JNI_NAME(loadDocumentPath)(JNIEnv* e,jclass,jlong h,jstring path) {
     boundary(e,[&] { auto& s=require(h); auto source=utf8(e,path); if(e->ExceptionCheck()) return;

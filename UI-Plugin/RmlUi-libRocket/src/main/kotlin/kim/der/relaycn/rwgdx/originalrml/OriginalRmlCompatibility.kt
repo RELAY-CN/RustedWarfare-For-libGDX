@@ -122,7 +122,6 @@ internal fun originalStyle(source: String): String {
                     continue
                 }
                 val converted = when {
-                    key == "font-family" -> "Droid Sans Fallback"
                     key == "font-size" && value.toFloatOrNull() != null -> "${value}px"
                     key.startsWith("border") -> value.removeSuffix(" solid").removePrefix("solid ")
                     else -> value

@@ -50,6 +50,25 @@ object RmlNative {
      * @throws IllegalStateException 会话已存在、尺寸或密度无效，或原生初始化失败
      */
     @JvmStatic external fun create(callbacks: RmlCallbacks, font: ByteArray, width: Int, height: Int, density: Float): Long
+    /**
+     * 通过文件回调加载指定字体族，RmlUi 持有字体数据直到会话销毁。
+     *
+     * @param handle 当前渲染线程的有效会话句柄
+     * @param path 传给 [RmlCallbacks.readFile] 的资源路径
+     * @param family RCSS 使用的非空字体族名称
+     * @param style `normal` 或 `italic`
+     * @param weight 1 至 1000 的字重
+     * @param fallback 是否用于补充其他字体缺失的字符
+     * @throws IllegalStateException 参数无效或字体无法加载
+     */
+    @JvmStatic external fun loadFontFace(
+        handle: Long,
+        path: String,
+        family: String,
+        style: String,
+        weight: Int,
+        fallback: Boolean = false
+    )
     /** 清理指针和按键状态，按资源路径加载并准备新文档，成功后关闭旧文档并显示新文档。 */
     @JvmStatic external fun loadDocumentPath(handle: Long, path: String)
     /** 读取当前文档元素属性，表单的 value 取控件当前值。元素或属性不存在时返回 null。 */

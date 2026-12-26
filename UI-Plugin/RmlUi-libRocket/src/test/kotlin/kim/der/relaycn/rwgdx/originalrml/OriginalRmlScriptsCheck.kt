@@ -78,6 +78,10 @@ fun main(args: Array<String>) {
     listOf("common", "forms").forEach {
         val converted = originalStyle(File(root, "assets/gui/$it.rcss").readText())
         check("background-decorator" !in converted && "font-charset:" !in converted)
+        if (it == "common") {
+            check(Regex("""\bbody\s*\{[^}]*font-family: Delicious;""").containsMatchIn(converted)) { "正文丢失 Delicious" }
+            check(Regex("""\.needsUnicodeFont\s*\{[^}]*font-family: fallback;""").containsMatchIn(converted)) { "中文丢失 fallback" }
+        }
     }
     check("icon-image" !in widgets && "input.checkbox:checked" in widgets && "407px 90px 30px 30px" in widgets)
     check("decorator: image(" in widgets)
@@ -135,6 +139,9 @@ fun main(args: Array<String>) {
     check(File(root, originalInternalPath("translations/Strings.properties", true)).isFile)
     check(File(root, originalInternalPath("gui/mainMenu.rml", true)).isFile)
     check(originalInternalPath("res/drawable/title.png", true) == "res/drawable/title.png")
+    check(originalInternalPath("font/Delicious-Roman.otf", true) == "font/Delicious-Roman.otf")
+    check(File(root, originalInternalPath("font/Delicious-Roman.otf", true)).isFile)
+    check(originalResourcePath("font/Delicious-BoldItalic.otf") == "font/Delicious-BoldItalic.otf")
     check(originalInternalPath("gui/mainMenu.rml", false) == "gui/mainMenu.rml")
     check(File(root, originalResourcePath("drawable:title.png")).isFile)
     check(originalResourcePath("base:assets/gui/mainMenu.rml") == "gui/mainMenu.rml")
