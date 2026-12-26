@@ -114,4 +114,4 @@ gradle :Android:bundleDebug -PframeworkLocal "-PoriginalAndroidJar=/games/androi
 
 ## 运行检查
 
-Windows x64 已验证外置插件选择页及五套 UI 启动。Linux x86-64 桌面已从 RmlUi 中文菜单进入 *Bridges Over Lava*。Android 9 x86-64 模拟器已从移动菜单进入 *Dividing River*，验证暂停、继续、保存设置和返回选择页后重新启动。跨平台联机和 Android 实体设备仍待实测。[运行画面](../README.md#运行画面)
+Windows x64 已验证外置插件选择页及五套 UI 启动。Linux x86-64 桌面已从 RmlUi 中文菜单进入 *Bridges Over Lava*。Android 9 x86-64 模拟器已从移动菜单进入 *Dividing River*，验证暂停、继续、保存设置和返回选择页后重新启动。Windows x64 与 Android 9 x86-64 模拟器已通过本机 TCP 转发使用原版协议互为房主，验证私有房密码、聊天和开局。公网目录、中转、Android 实体设备和其他 ABI 仍待实测。[运行画面](../README.md#运行画面)
