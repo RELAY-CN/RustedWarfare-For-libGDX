@@ -9,10 +9,14 @@ import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.utils.Clipboard;
+import kim.der.relaycn.rwframework.capture.CapturedFrame;
+import kim.der.relaycn.rwframework.capture.FrameCapture;
+import kim.der.relaycn.rwframework.plugin.PluginServices;
 import kim.der.relaycn.rwgdx.host.DesktopStartupApplication;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.Future;
 
 /** 真实 GL 窗口验证缺插件、导入及同窗口切换；截图从 framebuffer 读取。 */
 public class DesktopStartupSmoke {
@@ -44,6 +48,7 @@ public class DesktopStartupSmoke {
             new Lwjgl3Application(new ApplicationAdapter() {
                 int step;
                 int gameFrames;
+                Future<CapturedFrame> capture;
                 boolean loadingSeen;
                 long started = System.nanoTime();
                 @Override public void create() { startup.create(); }
@@ -104,7 +109,14 @@ public class DesktopStartupSmoke {
                         if (field("stage") != null || Gdx.input.getInputProcessor() instanceof Stage)
                             throw new AssertionError("Picker retained after game launch");
                         if (!loadingSeen) throw new AssertionError("Loading screen missing");
-                        if (++gameFrames < 45) return;
+                        if (++gameFrames < 44) return;
+                        if (capture == null) {
+                            var plugins = field(field("game"), "plugins");
+                            var services = (PluginServices) field(field(plugins, "manager"), "services");
+                            capture = services.require(FrameCapture.class).request();
+                            return;
+                        }
+                        verifyCapture(capture);
                         screenshot(evidence.resolve("picker-game.png"));
                         System.out.println(bundled ? "PASS: bundled startup without plugin picker" :
                             "PASS: missing-plugin Scene2D UI, import and same-window game launch");
@@ -116,10 +128,13 @@ public class DesktopStartupSmoke {
                     }
                 }
                 Object field(String name) {
+                    return field(startup, name);
+                }
+                Object field(Object owner, String name) {
                     try {
-                        var field = startup.getClass().getDeclaredField(name);
+                        var field = owner.getClass().getDeclaredField(name);
                         field.setAccessible(true);
-                        return field.get(startup);
+                        return field.get(owner);
                     } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
                 }
                 @Override public void dispose() { startup.dispose(); }
@@ -130,6 +145,51 @@ public class DesktopStartupSmoke {
             try (var paths = Files.walk(directory)) {
                 for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
             }
+        }
+    }
+
+    private static void verifyCapture(Future<CapturedFrame> capture) {
+        if (!capture.isDone()) {
+            throw new AssertionError("宿主未在下一帧交付画面");
+        }
+        CapturedFrame frame;
+        try {
+            frame = capture.get();
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(error);
+        } catch (java.util.concurrent.ExecutionException error) {
+            throw new AssertionError(error.getCause());
+        }
+        int width = Gdx.graphics.getBackBufferWidth();
+        int height = Gdx.graphics.getBackBufferHeight();
+        if (frame.getWidth() != width || frame.getHeight() != height ||
+                frame.getLogicalWidth() != Gdx.graphics.getWidth() || frame.getLogicalHeight() != Gdx.graphics.getHeight()) {
+            throw new AssertionError("采样尺寸与窗口不符");
+        }
+        // Pixmap 按 GL 的底行优先顺序读回，独立核对 UI 合成结果、通道和行方向。
+        var pixels = Pixmap.createFromFrameBuffer(0, 0, width, height);
+        try {
+            var raw = pixels.getPixels();
+            byte[] rgba = frame.getRgba();
+            boolean asymmetric = false;
+            int stride = width * 4;
+            for (int y = 0; y < height; y++) {
+                int bottom = (height - y - 1) * stride;
+                for (int x = 0; x < stride; x++) {
+                    int index = y * stride + x;
+                    if (rgba[index] != raw.get(bottom + x)) {
+                        throw new AssertionError("采样与绘制后的窗口不符，字节位置 " + index);
+                    }
+                    asymmetric |= rgba[index] != raw.get(index);
+                }
+            }
+            if (!asymmetric) {
+                throw new AssertionError("画面上下对称，无法验证行方向");
+            }
+            System.out.println("PASS: plugin frame capture RGBA8888 " + width + "x" + height);
+        } finally {
+            pixels.dispose();
         }
     }
 

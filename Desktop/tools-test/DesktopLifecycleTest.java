@@ -17,7 +17,12 @@ import java.util.Map;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import kim.der.relaycn.rwframework.capture.CapturedFrame;
+import kim.der.relaycn.rwgdx.graphics.GdxFrameCapture;
 import kim.der.relaycn.rwframework.plugin.PluginStorage;
 import kim.der.relaycn.rwframework.plugin.SettingsTransaction;
 import kim.der.relaycn.rwframework.ui.CommandResult;
@@ -44,6 +49,7 @@ import sun.misc.Unsafe;
 /** 不启动原版引擎，直接验证宿主投递与客户端生产关闭入口的可观察结果。 */
 public final class DesktopLifecycleTest {
     public static void main(String[] args) throws Exception {
+        captureFollowsHostLifetime();
         callbackStaysWithOriginalApplication();
         cancellationClosesSocketWhenCallbackFails();
         cleanupContinuesAfterInputAndClientFailures();
@@ -58,7 +64,49 @@ public final class DesktopLifecycleTest {
         keyNamesRoundTrip();
         validateSettings();
         reportingRequiresHostConsent();
-        System.out.println("PASS: desktop lifecycle, server directory, key names, engine settings and crash reporting consent");
+        System.out.println("PASS: frame capture, desktop lifecycle, server directory, keys, settings and reporting consent");
+    }
+
+    private static void captureFollowsHostLifetime() throws Exception {
+        var host = new DesktopGameApplication();
+        var capture = (GdxFrameCapture) get(host, "capture");
+        var first = CompletableFuture.supplyAsync(capture::request).get(5, TimeUnit.SECONDS);
+        check(!(first instanceof Runnable), "插件能在非渲染线程主动执行读回");
+        expectCaptureRejected(capture);
+        check(first.cancel(true), "未执行的采样不能取消");
+        var paused = capture.request();
+        host.pause();
+        check(paused.isCancelled(), "暂停遗留了未完成请求");
+        expectCaptureRejected(capture);
+        host.resume();
+        var failed = capture.request();
+        capture.endFrame();
+        try {
+            failed.get(1, TimeUnit.SECONDS);
+            throw new AssertionError("无图形上下文仍返回了画面");
+        } catch (ExecutionException expected) {
+            check(expected.getCause() instanceof IllegalStateException, "读回失败原因丢失");
+        }
+        var closing = capture.request();
+        host.dispose();
+        host.resume();
+        check(closing.isCancelled(), "宿主关闭后仍在等待采样");
+        expectCaptureRejected(capture);
+        try {
+            new CapturedFrame(65536, 65536, 1, 1, new byte[0]);
+            throw new AssertionError("溢出的帧尺寸通过了长度校验");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("65536"), "帧长度错误缺少尺寸");
+        }
+    }
+
+    private static void expectCaptureRejected(GdxFrameCapture capture) {
+        try {
+            capture.request();
+            throw new AssertionError("宿主不可用或已有请求时仍接收了采样");
+        } catch (IllegalStateException expected) {
+            check(!expected.getMessage().isBlank(), "采样拒绝缺少原因");
+        }
     }
 
     private static void serverDirectoryCompletesOnce() throws Exception {

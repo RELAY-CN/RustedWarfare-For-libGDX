@@ -7,7 +7,9 @@ import com.badlogic.gdx.utils.ScreenUtils
 import android.view.KeyEvent
 import android.os.Build
 import com.corrodinggames.rts.gameFramework.k
+import kim.der.relaycn.rwframework.capture.FrameCapture
 import kim.der.relaycn.rwframework.ui.*
+import kim.der.relaycn.rwgdx.graphics.GdxFrameCapture
 import kim.der.relaycn.rwgdx.plugin.GdxPlugins
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.plugin.HostResources
@@ -28,6 +30,7 @@ class AndroidGameApplication(
     private lateinit var client: AndroidGameClient
     private lateinit var runtime: AndroidEngineRuntime
     private lateinit var plugins: GdxPlugins
+    private val capture = GdxFrameCapture()
     private val gameView = AndroidGameView({ resize(width, height) }, { renderer.renderer.c() })
     private var suspended = false
     private var disposed = false
@@ -67,7 +70,8 @@ class AndroidGameApplication(
                 return activity.resources.openRawResource(id).use { it.readBytes() }
             }
         }, loader, uiId, protocolId,
-            extraServices = materialTheme(), storage = AndroidPluginStorage(activity))
+            extraServices = materialTheme() + (FrameCapture::class.java to capture),
+            storage = AndroidPluginStorage(activity))
         ui = GameUiController(plugins.client, this)
         ui.replace(plugins.createUi(uiId))
         Gdx.input.setCatchKey(Input.Keys.BACK, true)
@@ -148,6 +152,7 @@ class AndroidGameApplication(
         plugins.afterFrame(delta)
         if (plugins.client.snapshot().phase != GamePhase.PLAYING) releaseInput()
         ui.render(delta)
+        capture.endFrame()
     }
     private fun releaseInput() {
         if (::engine.isInitialized) engineKeys.forEach { engine.b(it, KeyEvent(KeyEvent.ACTION_UP, it)) }
@@ -155,13 +160,18 @@ class AndroidGameApplication(
     }
     /** 挂起帧循环，释放引擎按键和触点，并通知视图和界面暂停。 */
     override fun pauseGame() {
+        capture.pause()
         suspended = true; releaseInput(); gameView.onParentPause()
         if (::ui.isInitialized) ui.pause()
     }
     /** 仅在宿主已挂起且引擎仍有效时恢复渲染器、视图和界面。 */
     override fun resumeGame() {
         if (!::engine.isInitialized || disposed || !suspended) return
-        renderer.resume(); gameView.onParentResume(); ui.resume(); suspended = false
+        renderer.resume()
+        gameView.onParentResume()
+        capture.resume()
+        ui.resume()
+        suspended = false
     }
     /** 将界面替换排入渲染队列，切换前释放旧界面期间按下的键和触点。 */
     fun replaceUi(next: GameUi) = post(Runnable { releaseInput(); ui.replace(next) })
@@ -181,6 +191,7 @@ class AndroidGameApplication(
     override fun disposeGame() {
         if (disposed) return
         disposed = true
+        capture.close()
         HostResources.close(
             { Gdx.input.inputProcessor = null },
             { releaseInput(); gameView.onParentStop() },

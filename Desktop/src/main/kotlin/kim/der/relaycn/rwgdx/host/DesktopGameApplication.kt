@@ -12,11 +12,13 @@ import com.corrodinggames.rts.appFramework.g
 import com.corrodinggames.rts.gameFramework.ac as InputController
 import com.corrodinggames.rts.gameFramework.l
 import com.corrodinggames.rts.gameFramework.n
+import kim.der.relaycn.rwframework.capture.FrameCapture
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.audio.DesktopSoundFactory
 import kim.der.relaycn.rwgdx.audio.DesktopMusicFactory
 import kim.der.relaycn.rwgdx.graphics.DesktopGameRenderer
 import kim.der.relaycn.rwgdx.graphics.GameFonts
+import kim.der.relaycn.rwgdx.graphics.GdxFrameCapture
 import kim.der.relaycn.rwgdx.plugin.GdxPlugins
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.plugin.HostResources
@@ -38,6 +40,7 @@ class DesktopGameApplication(
     private lateinit var music: DesktopMusicFactory
     private lateinit var pluginLoader: DesktopPluginLoader
     private lateinit var plugins: GdxPlugins
+    private val capture = GdxFrameCapture()
     private lateinit var gameInput: InputProcessor
     private var textInput: DesktopTextInput? = null
     @Volatile private var disposed = false
@@ -142,7 +145,8 @@ class DesktopGameApplication(
                 require(name.matches(Regex("[a-z0-9_]+")))
                 return Gdx.files.internal("res/drawable/$name.png").readBytes()
             }
-        }, pluginLoader.loader, uiId, System.getProperty("rw.protocol"))
+        }, pluginLoader.loader, uiId, System.getProperty("rw.protocol"),
+            extraServices = mapOf(FrameCapture::class.java to capture))
         if (uiId == "librocket") DesktopNativeLibraries.initializeLibRocket(pluginLoader.loader)
         ui = GameUiController(plugins.client, this)
         ui.replace(plugins.createUi(uiId))
@@ -221,6 +225,7 @@ class DesktopGameApplication(
             if (it.phase != phase) it.cancel()
             else { it.viewport.apply(); it.act(Gdx.graphics.deltaTime); it.draw() }
         }
+        capture.endFrame()
     }
     /** 引擎就绪且窗口宽高均为正值时，同步渲染尺寸、引擎布局和界面。 */
     override fun resize(width: Int, height: Int) {
@@ -230,13 +235,25 @@ class DesktopGameApplication(
         textInput?.viewport?.update(width, height, true)
     }
     /** 释放已按下的游戏按键和鼠标按钮，并暂停已挂载的界面。 */
-    override fun pause() { releaseGameInput(); if (::ui.isInitialized) ui.pause() }
+    override fun pause() {
+        capture.pause()
+        releaseGameInput()
+        if (::ui.isInitialized) {
+            ui.pause()
+        }
+    }
     /** 通知已挂载的界面恢复，游戏是否暂停由客户端维护。 */
-    override fun resume() { if (::ui.isInitialized) ui.resume() }
+    override fun resume() {
+        capture.resume()
+        if (::ui.isInitialized) {
+            ui.resume()
+        }
+    }
     /** 仅首次释放时移除输入处理器，依次关闭界面、插件及加载器、客户端、音频和渲染资源。 */
     override fun dispose() {
         if (disposed) return
         disposed = true
+        capture.close()
         HostResources.close(
             { if (::application.isInitialized) application.input.inputProcessor = null },
             { closeTextInput() },

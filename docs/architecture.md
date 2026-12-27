@@ -28,6 +28,8 @@ Framework 的 `API` 定义 `GameClient`、`GameUi`、`UiHost` 和 `GameUiControl
 
 输入优先交给 UI，未消费的游戏输入再送到引擎。窗口或 Surface 尺寸变化会同步到渲染器、引擎与 UI。宿主在原版帧前后调用协议插件的帧回调。关闭时释放 UI、客户端、插件和绘图资源。
 
+插件可通过 `services.find(FrameCapture::class.java)` 请求下一帧。两个宿主在 UI 绘制完成后按需读取窗口，桌面还包含宿主文本框。每个宿主同时接受一个请求，暂停或释放会取消待处理请求。插件应在工作线程等待结果，按 `width` 和 `height` 读取顶行优先的 RGBA8888 字节，按 `logicalWidth` 和 `logicalHeight` 换算输入坐标。
+
 ## 替换 UI
 
 默认选择为 `rmlui`，五种界面分别构建和安装。桌面启动时可导入插件 JAR，Android 启动页可导入插件 APK 或选择已安装的插件应用。两端的 `GameClient` 接入房间、开局、聊天与设置，`GameContent` 定义场景、服务器、存档、回放、模组、按键和插件页操作。宿主只声明真实可用的内容能力；未接通的功能会显示不可用原因。
