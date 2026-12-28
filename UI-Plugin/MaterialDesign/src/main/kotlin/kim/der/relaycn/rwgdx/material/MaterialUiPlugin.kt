@@ -19,5 +19,9 @@ class MaterialUiPlugin : BaseGamePlugin() {
             override val id = "material"
             override fun create() = DefaultGameUi(theme, GameUiLayout.MATERIAL)
         })
+        context.registerUi(object : GameUiFactory {
+            override val id = "ai-agent"
+            override fun create() = AgentUi(DefaultGameUi(theme, GameUiLayout.MATERIAL))
+        })
     }
 }
