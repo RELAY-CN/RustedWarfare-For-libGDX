@@ -68,6 +68,8 @@ class DefaultGameUi(
     private var publicRoom = false
     private var useMods = true
     private var singleMap = ""
+    private val skirmish = SkirmishSelection()
+    private val sandbox by lazy { SkirmishSelection(content.sandboxDefaults) }
     private var difficulty = 0
     private var roomOptions = RoomOptions()
     private var chatDraft = ""
@@ -336,7 +338,8 @@ class DefaultGameUi(
                 singleMap = selected?.id.orEmpty()
                 field("地图", selected?.title ?: "没有可用地图") { mapReturn = page; open(Page.MAPS) }
                 difficultyField()
-                commandButton("开始游戏", GameCommand.StartSinglePlayer(singleMap, difficulty), singleMap.isNotBlank())
+                skirmishFields(skirmish)
+                commandButton("开始游戏", GameCommand.StartSinglePlayer(singleMap, difficulty, skirmish.options), singleMap.isNotBlank())
                 button("返回", style = "link") { open(Page.CONTENT) }
             }
             Page.HOST, Page.JOIN -> connectionForm()
@@ -502,15 +505,21 @@ class DefaultGameUi(
             GamePage.CAMPAIGN, GamePage.SKIRMISH, GamePage.CHALLENGE, GamePage.SANDBOX -> {
                 val kind = GameContentSnapshot.ScenarioKind.valueOf(target.name)
                 val scenarios = content.scenarios.filter { it.kind == kind }
+                val selection = when (target) {
+                    GamePage.SKIRMISH -> skirmish
+                    GamePage.SANDBOX -> sandbox
+                    else -> null
+                }
                 contentStatus(GameContentCapability.SCENARIOS, scenarios.isEmpty())
                 if (scenarios.isNotEmpty()) {
                     difficultyField()
+                    selection?.let(::skirmishFields)
                     section("选择地图　${scenarios.size}")
                 }
                 scenarios.forEach { scenario ->
                     if (scenario.description.isNotBlank()) label(scenario.description)
                     scenario.unavailableReason?.let { label(it) }
-                    contentButton(scenario.title, GameContentRequest.StartScenario(scenario.id, difficulty), scenario.unavailableReason == null)
+                    contentButton(scenario.title, GameContentRequest.StartScenario(scenario.id, difficulty, selection?.options), scenario.unavailableReason == null)
                 }
             }
             GamePage.MULTIPLAYER -> {
@@ -917,6 +926,11 @@ class DefaultGameUi(
             change(first + if (index in 0 until values.lastIndex) index + 1 else 0)
             dirty = true
         }
+    }
+
+    private fun skirmishFields(selection: SkirmishSelection) {
+        field("AI 数量", selection.options.aiCount.toString()) { selection.nextCount(); dirty = true }
+        field("游戏模式", selection.teamLabel) { selection.nextTeam(); dirty = true }
     }
 
     private fun difficultyField() {

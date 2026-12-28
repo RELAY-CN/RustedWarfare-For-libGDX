@@ -15,7 +15,7 @@ import java.util.UUID
 internal class AndroidGameContent(
     private val engine: k,
     maps: List<GameMap>,
-    private val startMap: (Scenario, Int) -> Unit,
+    private val startMap: (Scenario, GameContentRequest.StartScenario) -> Unit,
     private val requireIdle: () -> Unit,
     private val requireSaveable: () -> Unit,
     private val resumeLoaded: () -> Unit,
@@ -35,6 +35,7 @@ internal class AndroidGameContent(
     @Volatile var snapshot = GameContentSnapshot(
         capabilities = setOf(SCENARIOS, SAVES, SAVE_GAME, LOAD_SAVE, RENAME_SAVE, DELETE_SAVE,
             REPLAYS, PLAY_REPLAY, DELETE_REPLAY, ABOUT), scenarios = scenarios,
+        sandboxDefaults = SkirmishOptions(3, 1),
         about = About("Rusted Warfare · libGDX", engine.l(),
             "Rusted Warfare © Corroding Games。此客户端使用原版 1.15 游戏引擎与资源。",
             mapOf("游戏官网" to "https://corrodinggames.com/rusted_warfare")))
@@ -65,7 +66,7 @@ internal class AndroidGameContent(
             is GameContentRequest.StartScenario -> {
                 requireIdle()
                 val scenario = scenarios.singleOrNull { it.id == request.scenarioId } ?: error("场景不存在")
-                startMap(scenario, request.difficulty)
+                startMap(scenario, request)
             }
             is GameContentRequest.SaveGame -> {
                 requireSaveable()

@@ -54,7 +54,9 @@ class AndroidGameClient(
     }
     private val roomMaps = singlePlayerMaps.filter { it.id.startsWith(SKIRMISH_PATH) }
     private val gameContent = AndroidGameContent(engine, singlePlayerMaps,
-        { scenario, difficulty -> startMap(scenario.mapId, difficulty, scenario.kind == GameContentSnapshot.ScenarioKind.SANDBOX) },
+        { scenario, request ->
+            startMap(scenario.mapId, request.difficulty, scenario.kind == GameContentSnapshot.ScenarioKind.SANDBOX, request.skirmish)
+        },
         { check(!engine.bU.C && joinCompletion == null && !running) { "请先退出当前游戏或房间" } },
         { check(running && !engine.bU.C && !engine.bY.g()) { "只能保存正在进行的单人游戏" } },
         { engine.a(activity, view, false); running = true; paused = false })
@@ -170,7 +172,7 @@ class AndroidGameClient(
                 require(player !== net.A) { "不能移除自己" }; net.d(player)
             }
             GameCommand.StartGame -> startRoom()
-            is GameCommand.StartSinglePlayer -> startMap(command.mapId, command.difficulty, false)
+            is GameCommand.StartSinglePlayer -> startMap(command.mapId, command.difficulty, false, command.skirmish)
             GameCommand.PauseGame -> { check(running) { "没有游戏可暂停" }; view.onParentPause(); paused = true }
             GameCommand.ResumeGame -> {
                 check(running) { "没有游戏可恢复" }
@@ -192,24 +194,27 @@ class AndroidGameClient(
         }
     }
 
-    private fun startMap(mapId: String, difficulty: Int, sandbox: Boolean) {
+    private fun startMap(mapId: String, difficulty: Int, sandbox: Boolean, skirmish: SkirmishOptions?) {
         val net = engine.bU
         check(!net.C && joinCompletion == null && !running) { "请先退出当前游戏或房间" }
         require(singlePlayerMaps.any { it.id == mapId }) { "地图不存在" }
         require(difficulty in -2..3) { "无效难度" }
+        val skirmishMap = mapId.startsWith(SKIRMISH_PATH)
+        skirmish?.validateFor(skirmishMap, sandbox)
+        val options = skirmish ?: if (sandbox) gameContent.snapshot.sandboxDefaults else SkirmishOptions()
         val previous = engine.bN.aiDifficulty
         engine.bN.aiDifficulty = difficulty
         try {
+            LevelSelectActivity.loadSinglePlayerMapRaw(mapId, skirmishMap, options.aiCount, options.alliedAiCount,
+                options.teamedUp, sandbox)
             if (sandbox) {
                 // 与 APK startSandbox 一致，先建本地配置房间，载图时引擎从 net.p 启用编辑器。
-                LevelSelectActivity.loadSinglePlayerMapRaw(mapId, true, 3, 1, true, true)
                 net.b("starting singleplayer (sandbox)")
                 net.y = "You"
                 net.o = true
                 check(net.r()) { "沙盒初始化失败" }
                 net.aA.f = difficulty
             } else {
-                LevelSelectActivity.loadSinglePlayerMapRaw(mapId, mapId.startsWith(SKIRMISH_PATH), 4, 0, true, false)
                 check(engine.bI?.X == true) { "地图未加载" }
                 engine.a(activity, view, false)
                 running = true

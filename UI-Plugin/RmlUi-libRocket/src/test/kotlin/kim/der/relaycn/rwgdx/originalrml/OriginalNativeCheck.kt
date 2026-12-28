@@ -50,7 +50,8 @@ object OriginalNativeCheck {
                 keyBindings = listOf(GameContentSnapshot.KeyBinding("up", "Move & pan", listOf(GameContentSnapshot.KeyStroke("W"), null))),
                 scenarios = maps.map { GameContentSnapshot.Scenario(it.name, it.nameWithoutExtension,
                     GameContentSnapshot.ScenarioKind.CAMPAIGN, "maps/normal/${it.name}") } +
-                    GameContentSnapshot.Scenario("editor", "Big Island", GameContentSnapshot.ScenarioKind.SANDBOX, sandbox),
+                    GameContentSnapshot.Scenario("editor", "Big Island", GameContentSnapshot.ScenarioKind.SANDBOX, sandbox) +
+                    GameContentSnapshot.Scenario("play", "Big Island", GameContentSnapshot.ScenarioKind.SKIRMISH, sandbox),
                 mods = listOf(GameContentSnapshot.Mod("m", "模组 A", true, true)))
             override fun request(request: GameContentRequest, completion: (GameContentResult) -> Unit) {
                 requests += request
@@ -203,7 +204,16 @@ object OriginalNativeCheck {
             check("sandboxOptions.rml" in dom.getInnerRml("mapHolder").orEmpty())
             open("sandboxOptions", sandbox)
             interpreter.execute("loadConfigAndStartNewSandbox(mode)")
-            check(requests.last() == GameContentRequest.StartScenario("editor", 0))
+            check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions())) { requests.last() }
+            dom.setAttribute("numberOfAIs", "value", "0")
+            interpreter.execute("loadConfigAndStartNewSandbox(mode)")
+            check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions(0))) { requests.last() }
+            open("levelOptions", sandbox)
+            check(dom.getAttribute("numberOfAIs", "disabled") == null && dom.getAttribute("aiTeams", "disabled") == null)
+            dom.setAttribute("numberOfAIs", "value", "6")
+            dom.setAttribute("aiTeams", "value", "3")
+            interpreter.execute("loadConfigAndStartNew(mode)")
+            check(requests.last() == GameContentRequest.StartScenario("play", 0, SkirmishOptions(6, 2))) { requests.last() }
             open("multiplayerLobby")
             check(dom.getAttribute("refreshButton", "disabled") != null)
             directory = true
@@ -307,7 +317,8 @@ object OriginalNativeCheck {
         val gameMaps = maps.map { GameMap("maps/normal/${it.name}", it.nameWithoutExtension) }
         var rejectSettings = false
         val mobile = object : GameClient by client, GameContent by client {
-            override fun snapshot() = client.snapshot().copy(maps = gameMaps +
+            override fun content() = client.content().copy(sandboxDefaults = SkirmishOptions(3, 1))
+            override fun snapshot() = client.snapshot().copy(maps = gameMaps + GameMap(sandbox, "Big Island") +
                 GameMap("maps/menu_background/test.tmx", "背景不能选中"),
                 settings = client.snapshot().settings + GameSetting("musicVolume", "音量", "0.5", SettingKind.NUMBER))
             override fun submit(command: GameCommand, completion: (CommandResult) -> Unit) {
@@ -370,6 +381,24 @@ object OriginalNativeCheck {
             check(drawn.any { it.endsWith("title.png") })
             tap(400, 190)
             check(menu.page == GamePage.SINGLE_PLAYER) { menu.page }
+            tap(400, 145)
+            check(menu.page == GamePage.SKIRMISH) { menu.page }
+            tap(400, 76)
+            tap(660, 76)
+            tap(400, 145)
+            check(commands.single() == GameCommand.StartSinglePlayer(sandbox, 0, SkirmishOptions(5, 1))) { commands }
+            commands.clear()
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
+            tap(400, 330)
+            check(menu.page == GamePage.SANDBOX) { menu.page }
+            tap(400, 145)
+            check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions(3, 1))) { requests.last() }
+            repeat(5) { tap(400, 76) }
+            tap(400, 145)
+            check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions(0))) { requests.last() }
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
             tap(400, 80)
             check(menu.page == GamePage.CAMPAIGN)
             val markup = dom.getInnerRml("page").orEmpty()
@@ -467,18 +496,19 @@ object OriginalNativeCheck {
             menu.snapshot(mobile.snapshot())
             draw()
             check(menu.page == GamePage.ROOM)
-            tap(400, 130)
+            check("roomMap" in dom.getInnerRml("page").orEmpty())
+            tap(400, 254)
             tap(400, 126)
             check("1.5×" in dom.getInnerRml("page").orEmpty()) { dom.getInnerRml("page").orEmpty() }
             menu.input(UiInput.KeyDown(Input.Keys.BACK))
             draw()
             check(commands.isEmpty() && "1.5×" !in dom.getInnerRml("page").orEmpty())
-            tap(400, 130)
+            tap(400, 254)
             tap(400, 126)
             tap(400, 433)
             draw()
             check(commands.single() == GameCommand.ConfigureRoom(room.options.copy(incomeMultiplier = 1.5f))) { commands }
-            tap(400, 245)
+            tap(400, 369)
             tap(400, 183)
             check(commands.last() == GameCommand.SetPlayerTeam(1, 1)) { commands }
             val beforeLeave = commands.size
@@ -498,6 +528,12 @@ object OriginalNativeCheck {
             draw()
             tap(640, 225)
             check(menu.page == GamePage.SINGLE_PLAYER) { "紧凑横屏主菜单不可点击" }
+            tap(640, 290)
+            check(menu.page == GamePage.SKIRMISH) { menu.page }
+            repeat(3) { tap(640, 150) }
+            tap(1060, 150)
+            tap(640, 290)
+            check(commands.last() == GameCommand.StartSinglePlayer(sandbox, 0, SkirmishOptions(1, 0, false))) { commands }
             connecting = true
             val restored = AndroidMenu(mobile, touchHost, translations)
             restored.bind(handle)

@@ -31,6 +31,7 @@ scrollbarvertical sliderbar { background-color: #ffffff88; border-radius: 2dp; m
 .row:active, .tile:active, .option:active { background-color: #e28519df; }
 .choices { height: 48dp; }
 .choice { display: inline-block; padding: 0 17dp; line-height: 46dp; background-color: #ffffff45; }
+.skirmish .choice { width: 32%; padding: 0; margin: 0 0.5%; line-height: 48dp; font-size: 14dp; white-space: nowrap; }
 .choice:active { background-color: #ffffff77; }
 .maps { top: 100dp; }
 .tile { display: inline-block; width: 31%; vertical-align: top; margin: 0 1% 16dp 1%; }

@@ -214,10 +214,17 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
             }
             is GameCommand.StartSinglePlayer -> {
                 check(!net.B && joinCompletion == null) { "请先退出当前房间或连接" }
-                require(command.mapId.startsWith("maps/") && !command.mapId.contains("..")) { "无效地图路径" }
+                require(maps.any { it.id == command.mapId } || gameContent.snapshot.scenarios.any { it.mapId == command.mapId }) {
+                    "地图不存在"
+                }
+                require(command.difficulty in -2..3) { "无效难度" }
+                val skirmish = command.mapId.startsWith(SKIRMISH_MAP_ROOT)
+                command.skirmish?.validateFor(skirmish, sandbox = false)
+                val options = command.skirmish ?: SkirmishOptions()
                 engine.bv = false; engine.bQ.aiDifficulty = command.difficulty
                 check(engine.bQ.save()) { "保存难度设置失败" }
-                com.corrodinggames.rts.appFramework.i.a(command.mapId, command.mapId.startsWith(SKIRMISH_MAP_ROOT), 4, 0, true, true)
+                com.corrodinggames.rts.appFramework.i.a(command.mapId, skirmish, options.aiCount, options.alliedAiCount,
+                    options.teamedUp, true)
                 net.b("starting singleplayer"); net.y = "You"; net.o = true
                 check(net.S()) { "创建单机房间失败" }
                 val config = checkNotNull(net.e()); config.f = command.difficulty; net.a(config)

@@ -6,6 +6,7 @@ import kim.der.relaycn.rwframework.ui.GamePage.*
 import kim.der.relaycn.rwgdx.host.PasswordInput
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.rmlui.RmlNative
+import kim.der.relaycn.rwgdx.ui.SkirmishSelection
 import java.util.Properties
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -40,6 +41,8 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
     private var help = 0
     private var category = "normal"
     private var difficulty = initialDifficulty()
+    private val skirmish = SkirmishSelection()
+    private val sandboxSelection by lazy { SkirmishSelection(content?.sandboxDefaults) }
     private var player = state.playerName
     private var address = ""
     private enum class Form { HOST, JOIN }
@@ -227,11 +230,20 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             }
             append("""<div class="screen $background"><div class="heading">${escapeRml(title)}</div>""")
             if (chooseDifficulty) {
-                append("""<div class="choices"><span class="choice" onclick="${action {
-                    difficulty = nextDifficulty(difficulty)
-                    dirty = true
-                }}">人机难度　${difficultyName(difficulty)} ▼</span>""")
-                if (page == SKIRMISH) append("""<span>　最多 4 个 AI　对抗玩家</span>""")
+                fun choice(value: String, change: () -> Unit) {
+                    val id = action { change(); dirty = true }
+                    append("""<span class="choice" onclick="$id">${escapeRml(value)} ▼</span>""")
+                }
+                if (page == SKIRMISH || page == SANDBOX) {
+                    val selection = if (page == SANDBOX) sandboxSelection else skirmish
+                    append("""<div class="choices skirmish">""")
+                    choice(difficultyName(difficulty)) { difficulty = nextDifficulty(difficulty) }
+                    choice("${selection.options.aiCount} 个 AI", selection::nextCount)
+                    choice(selection.teamLabel, selection::nextTeam)
+                } else {
+                    append("""<div class="choices">""")
+                    choice("人机难度　${difficultyName(difficulty)}") { difficulty = nextDifficulty(difficulty) }
+                }
                 append("</div>")
             }
             if (page == SETTINGS) append("""<div class="save" onclick="${action(::saveSettings)}">保存</div>""")
@@ -284,7 +296,8 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             val click = action {
                 when {
                     room != null -> submit(GameCommand.ConfigureRoom(room.options.copy(mapId = map.id)), ::previous)
-                    sandbox -> request(GameContentRequest.StartScenario(scenarios.getValue(map.id).id, difficulty))
+                    sandbox -> request(GameContentRequest.StartScenario(scenarios.getValue(map.id).id, difficulty, sandboxSelection.options))
+                    page == SKIRMISH -> submit(GameCommand.StartSinglePlayer(map.id, difficulty, skirmish.options))
                     else -> submit(GameCommand.StartSinglePlayer(map.id, difficulty))
                 }
             }

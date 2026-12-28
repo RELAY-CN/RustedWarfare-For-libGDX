@@ -63,13 +63,17 @@ internal class DesktopGameContent(private val engine: GameEngine) {
                 requireMenu(); require(request.difficulty in -2..3) { "无效难度" }
                 val scenario = requireNotNull(snapshot.scenarios.find { it.id == request.scenarioId }) { "场景已不存在" }
                 check(FileLoader.i(scenario.mapId)) { "地图文件已不存在" }
-                engine.bX.b("starting singleplayer"); engine.bv = scenario.kind == ScenarioKind.SANDBOX
+                val sandbox = scenario.kind == ScenarioKind.SANDBOX
+                val skirmish = scenario.kind == ScenarioKind.SKIRMISH
+                request.skirmish?.validateFor(skirmish, sandbox)
+                val options = request.skirmish ?: if (sandbox) snapshot.sandboxDefaults else SkirmishOptions()
+                engine.bX.b("starting singleplayer"); engine.bv = sandbox
                 engine.bQ.aiDifficulty = request.difficulty
                 check(engine.bQ.save()) { "保存难度设置失败" }
-                com.corrodinggames.rts.appFramework.i.a(scenario.mapId,
-                    scenario.kind == ScenarioKind.SKIRMISH || scenario.kind == ScenarioKind.SANDBOX, 4, 0, true, false)
+                com.corrodinggames.rts.appFramework.i.a(scenario.mapId, skirmish || sandbox, options.aiCount,
+                    options.alliedAiCount, options.teamedUp, false)
                 check(engine.bL != null && engine.bL.W && engine.bG) { "地图加载失败" }
-                if (scenario.kind == ScenarioKind.SANDBOX) {
+                if (sandbox) {
                     // 与 Root._loadConfigAndStartNewSandboxCommon 保持一致，加载后关闭迷雾并刷新编辑器。
                     engine.bL.E = false; engine.bS.y(); engine.bv = true
                 }
