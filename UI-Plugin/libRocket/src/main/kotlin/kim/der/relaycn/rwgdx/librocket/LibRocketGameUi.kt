@@ -5,6 +5,7 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
+import kim.der.relaycn.rwgdx.ui.originalPluginSettings
 import java.io.File
 import java.util.Properties
 
@@ -125,6 +126,19 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     /** 在文档可用后通知解释器初始化对应页面。 */
     override fun documentLoaded(path: String) {
         bindings.reset()
+        if (path == "settings.rml") {
+            val fields = originalPluginSettings(client.snapshot().settings)
+            if (fields.isNotEmpty()) {
+                // 原版 JNI 只能克隆既有容器。先替换克隆的内容，避免重复挂载原控件和事件。
+                val form = checkNotNull(element("scrollDiv").findByTagName("form"))
+                val group = checkNotNull(form.findByClassName("checkboxDiv")).clone()
+                try {
+                    group.classNames = "group"
+                    group.setInnerRML(fields)
+                    form.appendChild(group)
+                } finally { group.removeReference() }
+            }
+        }
         interpreter.documentLoaded(path)
     }
     /** 按经过的秒数推进原版菜单脚本。 */

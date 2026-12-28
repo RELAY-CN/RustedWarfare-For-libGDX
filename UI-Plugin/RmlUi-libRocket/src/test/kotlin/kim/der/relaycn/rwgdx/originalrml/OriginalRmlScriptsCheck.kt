@@ -57,7 +57,7 @@ fun main(args: Array<String>) {
     }, { error(it) })
     var expressionCount = 0
     documents.forEach { (name, text) ->
-        val rendered = originalDocument(text) { expression ->
+        val rendered = originalDocument(text, client) { expression ->
             if (expression.startsWith("i:")) "测试" else {
                 expressionCount++
                 scripts.evaluate(expression)?.toString().orEmpty()

@@ -104,14 +104,17 @@ object AndroidPluginArchive {
             .map { it.descriptor.id }.toSet()
     }
 
-    /** 将每组归档视为一个整体，返回命中所选插件的所有分组文件。内置声明参与选择，不增加文件。 */
-    @JvmOverloads
-    fun selectedArchives(groups: List<List<File>>, ui: String, protocol: String?,
-        builtin: List<PluginDeclaration> = emptyList()): List<File> {
+    /** [catalog] 用于展示可选界面，只有 [archives] 中的包进入原生库与 DEX 加载流程。 */
+    class Selection(val catalog: List<PluginDeclaration>, val archives: List<File>)
+
+    /** 将每组归档视为一个整体。内置声明参与选择，不增加文件。 */
+    fun resolve(groups: List<List<File>>, ui: String, protocol: String?, builtin: List<PluginDeclaration>): Selection {
         val declared = groups.map(::declarations)
-        val selected = selected(builtin + declared.flatten(), ui, protocol)
-        return groups.zip(declared).filter { (_, entries) -> entries.any { it.descriptor.id in selected } }
+        val catalog = builtin + declared.flatten()
+        val selected = selected(catalog, ui, protocol)
+        val archives = groups.zip(declared).filter { (_, entries) -> entries.any { it.descriptor.id in selected } }
             .flatMap { it.first }
+        return Selection(catalog, archives)
     }
 
     private fun validateDex(input: InputStream, length: Long, maxVersion: Int) {

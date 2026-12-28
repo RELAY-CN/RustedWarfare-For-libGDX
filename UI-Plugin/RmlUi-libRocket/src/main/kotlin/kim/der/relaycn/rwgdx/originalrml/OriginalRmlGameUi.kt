@@ -84,7 +84,7 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         val bytes = resource(normalized).readBytes()
         if (!normalized.endsWith(".rml") && !normalized.endsWith(".rcss")) return bytes
         val source = bytes.toString(Charsets.UTF_8)
-        val text = if (normalized.endsWith(".rcss")) originalStyle(source) else originalDocument(source) { expression ->
+        val text = if (normalized.endsWith(".rcss")) originalStyle(source) else originalDocument(source, client) { expression ->
             if (expression.startsWith("i:")) {
                 checkNotNull(translations.getProperty(expression.removePrefix("i:"))) { "Missing original translation: $expression" }
             } else interpreter.evaluate(expression)?.toString().orEmpty()

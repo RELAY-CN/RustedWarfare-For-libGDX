@@ -1,5 +1,9 @@
 package kim.der.relaycn.rwgdx.originalrml
 
+import kim.der.relaycn.rwframework.ui.GameClient
+import kim.der.relaycn.rwgdx.ui.escapeRml
+import kim.der.relaycn.rwgdx.ui.originalPluginSettings
+
 // ICU 会拒绝未转义的右花括号。只在文档文本中求值，跳过原版保留的注释示例。
 private val expression = Regex("\\$\\{([^}]+)\\}")
 private val styleBlock = Regex("(?s)<style>(.*?)</style>")
@@ -8,7 +12,7 @@ private val button = Regex("<button\\b([^>]*)>(?:<p>)?([^<]+)")
 private val checkboxLabel = Regex("""(<input type="checkbox"[^>]*?)>(<label\b[^>]*>.*?</label>)</input>""")
 private val classAttribute = Regex("""\s(_?class)="([^"]*)"""")
 
-internal fun originalDocument(source: String, resolve: (String) -> String): String {
+internal fun originalDocument(source: String, client: GameClient, resolve: (String) -> String): String {
     val text = source.replace(Regex("(?s)<!--.*?-->"), "")
         .replace(styleBlock) { "<style>" + originalStyle(it.groupValues[1]) + "</style>" }
         // RmlUi 将嵌套的文字画在勾选图标上。保留 label 的 for 关联，改为相邻元素。
@@ -29,13 +33,14 @@ internal fun originalDocument(source: String, resolve: (String) -> String): Stri
             (if (names.isEmpty()) "" else " class=\"$names\"") + ">"
         tag + match.value.substringAfter('>')
     }
+    if ("loadSettings()" in markup) {
+        val fields = originalPluginSettings(client.snapshot().settings)
+        if (fields.isNotEmpty()) return markup.replaceFirst("</form>", """<div class="group">$fields</div></form>""")
+    }
     return multiplayerDocument(markup)
 }
 
 internal fun mapTemplate(markup: String) = markup.replace("data-map-src=", "src=")
-
-internal fun escapeRml(text: String) = text.replace("&", "&amp;").replace("<", "&lt;")
-    .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
 
 /** 将原版 libRocket 的像素边界转换为 RmlUi 的精灵位置与尺寸。 */
 private class OriginalSprites {

@@ -13,7 +13,7 @@ import kim.der.relaycn.rwframework.ui.*
  * @param host 平台 UI 宿主
  * @param assets UI 资源服务
  * @param loader 插件发现和加载使用的类加载器
- * @param selectedUi 要装载的 UI ID，必须有唯一插件提供
+ * @param selection 当前选择及完整的可选插件目录
  * @param selectedProtocol 协议 ID；null 使用 legacy 原版协议
  * @param extraServices 平台额外服务；同类型内置服务优先
  * @param storage 插件存储服务
@@ -23,7 +23,7 @@ class GdxPlugins(
     host: UiHost,
     assets: UiAssets,
     loader: ClassLoader,
-    selectedUi: String,
+    selection: UiSelection,
     selectedProtocol: String?,
     extraServices: Map<Class<*>, Any> = emptyMap(),
     storage: PluginStorage = GdxPluginStorage()
@@ -42,17 +42,10 @@ class GdxPlugins(
 
     init {
         try {
-            val declarations = PluginDeclaration.discover(loader)
-            val uiPlugin = declarations.singleOrNull { selectedUi in it.uiIds }
-                ?: error("Install exactly one UI plugin for: $selectedUi")
             val selected = selectedProtocol ?: "legacy"
-            val selectedIds = mutableSetOf(uiPlugin.descriptor.id)
-            if (selected != "legacy") {
-                val protocolPlugin = declarations.singleOrNull { selected in it.protocolIds }
-                    ?: error("Install exactly one protocol plugin for: $selected")
-                selectedIds.add(protocolPlugin.descriptor.id)
-            }
-            manager.loadDeclared(declarations, selectedIds, loader)
+            val declarations = PluginDeclaration.select(selection.catalog, selection.active, selected.takeUnless { it == "legacy" })
+            manager.loadDeclared(declarations, declarations.map { it.descriptor.id }.toSet(), loader)
+            manager.loadAll(listOf(selection))
             if (selected != "legacy") protocol = manager.createProtocol(selected)
             client = manager.decorateClient(protocol ?: base, host)
             Gdx.app.log("Plugins", "Loaded ${manager.plugins().joinToString { "${it.id}@${it.version}" }}; protocol=$selected")

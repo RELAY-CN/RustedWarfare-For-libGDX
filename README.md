@@ -26,6 +26,16 @@ macOS 启动时在 `-jar` 前加 `-XstartOnFirstThread`。桌面和 Android 均�
 
 Windows x64 和 Android 9 模拟器已通过本机 TCP 转发互为房主，使用原版协议验证私有房密码、聊天和开局。公网目录、中转和 Android 实体设备仍待验证。
 
+### 在游戏内切换界面
+
+进入设置，找到「UI 框架（下次启动生效）」，选择已启用的界面并保存。返回启动页后再次启动游戏即可切换。桌面端重启游戏后生效，`-Drw.ui` 可临时指定本次启动的界面。
+
+| RmlUi · 在设置中选择 `ai-agent` | 重启后 · Material 插件提供的主菜单 |
+| --- | --- |
+| ![Android 设置页底部显示下次启动的界面为 ai-agent](docs/images/android-ui-selection.png) | ![Material 主菜单显示游戏、联机、资料库和设置](docs/images/android-material-menu.png) |
+
+这组画面来自 Android 9 x86-64 模拟器，分辨率为 640 × 480。`ai-agent` 和 `material` 由同一个插件提供，使用相同的菜单布局。
+
 ## 宿主与插件
 
 ![桌面和 Android 宿主通过 Framework 连接界面、客户端和原版引擎，UI 绘制后按需读回窗口](docs/images/architecture.svg)

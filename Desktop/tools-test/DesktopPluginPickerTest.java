@@ -1,6 +1,12 @@
 import kim.der.relaycn.rwgdx.host.DesktopPluginPicker;
 import kim.der.relaycn.rwgdx.host.DesktopPluginLoader;
+import kim.der.relaycn.rwgdx.plugin.UiSelection;
 import kim.der.relaycn.rwframework.plugin.PluginDeclaration;
+import kim.der.relaycn.rwframework.plugin.SettingsTransactions;
+import kotlin.Unit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -54,6 +60,9 @@ public final class DesktopPluginPickerTest {
             System.setProperty("rw.ui", "librocket");
             check(!canStart(), "直接指定 libRocket 必须在引擎启动前拒绝");
             System.clearProperty("rw.ui");
+            archive(directory.resolve("material.jar"), "material.plugin", "absent.Material", "material");
+            archive(directory.resolve("broken.jar"), "broken.plugin", "absent.Broken", "broken", "requires=missing.host\n");
+            checkUiSelection(DesktopPluginPicker.INSTANCE.scan());
             archive(directory.resolve("conflict.plugin.jar"), "conflict.plugin", "conflict.Entry", "rmlui");
             check(!canStart(), "外部直接写入的冲突声明应在预检拒绝");
             System.out.println("PASS: desktop picker import, missing UI, conflict and failed update preservation");
@@ -64,6 +73,34 @@ public final class DesktopPluginPickerTest {
                 for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
             }
         }
+    }
+
+    private static void checkUiSelection(List<PluginDeclaration> catalog) throws Exception {
+        var writes = new ArrayList<String>();
+        var selection = new UiSelection(catalog, "rmlui", null, id -> {
+            writes.add(id);
+            return Unit.INSTANCE;
+        });
+        var setting = selection.snapshot().getFirst();
+        check(setting.getChoices().equals(List.of("material", "rmlui")), "只应列出当前平台依赖完整的 UI");
+        var key = setting.getId();
+        fails(() -> selection.prepare(Map.of(key, "librocket")));
+        selection.prepare(Map.of(key, "rmlui")).commit();
+        check(writes.isEmpty(), "未修改的选择不能写入临时启动参数");
+        var change = selection.prepare(Map.of(key, "material"));
+        check(writes.isEmpty(), "准备事务时提前写入 UI");
+        change.commit();
+        check(selection.snapshot().getFirst().getValue().equals("material"), "保存后未显示下次启动的 UI");
+        change.rollback();
+        check(writes.equals(Arrays.asList("material", null)), "应恢复缺失的偏好键");
+        var failing = new UiSelection(catalog, "rmlui", "material", id -> {
+            writes.add(id);
+            if ("rmlui".equals(id)) throw new IllegalStateException("写盘失败");
+            return Unit.INSTANCE;
+        });
+        fails(() -> SettingsTransactions.INSTANCE.commit(List.of(failing.prepare(Map.of(key, "rmlui")))));
+        check(writes.getLast().equals("material") && failing.snapshot().getFirst().getValue().equals("material"),
+            "写盘失败后应恢复原偏好和设置快照");
     }
 
     private static boolean canStart() {

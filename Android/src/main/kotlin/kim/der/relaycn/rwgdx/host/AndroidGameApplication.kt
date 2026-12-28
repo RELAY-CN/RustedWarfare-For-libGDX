@@ -46,7 +46,7 @@ class AndroidGameApplication(
     override fun createGame() {
         // AndroidApplication 需要已初始化的后端处理 finish，即使插件在开局前失效。
         val loader = try {
-            AndroidPluginLoader(activity, uiId, protocolId).loader
+            AndroidPluginLoader(activity, uiId, protocolId)
         } catch (failure: Exception) {
             dispose()
             activity.showPluginError(failure)
@@ -69,7 +69,7 @@ class AndroidGameApplication(
                 check(id != 0) { "Missing original image: $name" }
                 return activity.resources.openRawResource(id).use { it.readBytes() }
             }
-        }, loader, uiId, protocolId,
+        }, loader.loader, loader.selection, protocolId,
             extraServices = materialTheme() + (FrameCapture::class.java to capture),
             storage = AndroidPluginStorage(activity))
         ui = GameUiController(plugins.client, this)

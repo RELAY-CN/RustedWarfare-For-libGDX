@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | [libRocket](libRocket/README.md) | `librocket` | 原版 libRocket JNI 与文档，桌面 |
 | [RmlUi-libRocket](RmlUi-libRocket/README.md) | `rmlui` | 桌面加载原版 RML，Android 使用参考 1.15 APK 的独立触控布局 |
-| [MaterialDesign](MaterialDesign/README.md) | `material` | Scene2D Material 主题与卡片布局 |
+| [MaterialDesign](MaterialDesign/README.md) | `material`、`ai-agent` | Scene2D Material 主题与卡片布局 |
 | [HumanInterfaceGuidelines](HumanInterfaceGuidelines/README.md) | `hig` | Scene2D 明亮分组与自适应分栏 |
 | [FluentDesign](FluentDesign/README.md) | `fluent` | Scene2D 深色侧栏与命令区 |
 
@@ -22,7 +22,7 @@
 
 所有命令从仓库根目录执行。各模块的 `bundleDesktop` 生成桌面插件，RmlUi 模块会额外构建和嵌入 JNI 库。具体文件名及原生前提见对应模块 README。
 
-桌面可通过启动页导入 JAR，也可放入游戏 JAR 同级 `plugins/`。使用 `-Drw.ui=<UI ID>` 选择界面，默认 ID 为 `rmlui`。
+桌面可通过启动页导入 JAR，也可放入游戏 JAR 同级 `plugins/`。首次启动默认使用 `rmlui`。在[游戏设置](../README.md#在游戏内切换界面)中保存选择，下次启动时生效。桌面参数 `-Drw.ui=<UI ID>` 优先于已保存的选择。
 
 Android 的四个支持模块提供 `alignApk` 和 `bundleRelease`。前者生成待签名 APK，后者读取正式签名环境变量并生成发行包。通过宿主启动页导入插件，或选择已安装的插件应用。SDK、签名与 NDK 参数见[Android 构建](../docs/build.md#android)。
 

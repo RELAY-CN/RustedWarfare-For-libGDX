@@ -27,7 +27,8 @@ class DesktopStartupApplication : GuardedApplication() {
         Thread(task, "rw-plugin-import").apply { isDaemon = true }
     }
     private var declarations = emptyList<PluginDeclaration>()
-    private var selectedUi = System.getProperty("rw.ui", "rmlui")
+    private lateinit var selectedUi: String
+    private var uiPicked = false
     private var selectedProtocol = System.getProperty("rw.protocol", "legacy")
     private var busy = false
     private var launchAfterDraw = false
@@ -46,6 +47,7 @@ class DesktopStartupApplication : GuardedApplication() {
 
     /** 在当前窗口准备插件选择界面并异步扫描，已有选择通过校验后自动启动游戏。 */
     override fun createGame() {
+        selectedUi = DesktopPluginPicker.initialUi()
         installPicker()
         refresh(startWhenValid = true)
     }
@@ -122,6 +124,7 @@ class DesktopStartupApplication : GuardedApplication() {
             val label = if (available) id else "$id（不支持 ${PluginDeclaration.currentPlatform()}）"
             val choice = button(label, available) {
                 selectedUi = id
+                uiPicked = true
                 uiButtons.forEach { it.isChecked = it.name == id }
                 updateSelection()
             }.apply { name = id; setProgrammaticChangeEvents(false); isChecked = available && id == selectedUi }
@@ -269,6 +272,7 @@ class DesktopStartupApplication : GuardedApplication() {
 
     private fun startGame() {
         // 此函数只从 postRunnable 进入，避免在控件派发事件时销毁其 Stage。
+        if (uiPicked) DesktopPluginPicker.saveUi(selectedUi)
         System.setProperty("rw.ui", selectedUi)
         System.setProperty("rw.protocol", selectedProtocol)
         imports.shutdown()

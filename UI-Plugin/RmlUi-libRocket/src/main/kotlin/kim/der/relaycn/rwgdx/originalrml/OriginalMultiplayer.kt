@@ -1,6 +1,7 @@
 package kim.der.relaycn.rwgdx.originalrml
 
 import kim.der.relaycn.rwframework.ui.*
+import kim.der.relaycn.rwgdx.ui.escapeRml
 import java.util.concurrent.atomic.AtomicReference
 
 /** 为原版房间控件保留固定挂点，弹层沿用同一个 JNI 文档和输入焦点。 */

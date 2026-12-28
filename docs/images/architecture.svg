@@ -23,21 +23,21 @@
   <path d="M560 146V172" class="link"/>
   <rect class="api" x="28" y="175" width="1064" height="84" rx="12"/>
   <text x="560" y="210" class="name">Framework API · GameUiController + UiHost</text>
-  <text x="560" y="240">宿主装配选中的插件及其依赖，控制器管理界面生命周期</text>
+  <text x="560" y="240">启动时读取已保存的选择，只加载所选插件及其依赖</text>
   <path class="link" d="M238 259V318"/>
   <text x="300" y="296" class="label">状态</text>
   <path class="link" d="M882 321V262"/>
-  <text x="805" y="296" class="label">订阅事件</text>
+  <text x="805" y="296" class="label">发布快照</text>
   <rect class="host" x="28" y="321" width="430" height="142" rx="12"/>
   <text x="243" y="357" class="name">GameUi · 界面插件</text>
   <text x="243" y="388">RmlUi 通过 JNI 渲染文档</text>
   <text x="243" y="417">libRocket 仅支持桌面</text>
   <text x="243" y="446">Material · HIG · Fluent</text>
   <path class="link" d="M458 394H659"/>
-  <text x="560" y="378" class="label">submit 操作</text>
+  <text x="560" y="378" class="label">提交命令</text>
   <rect class="host" x="662" y="321" width="430" height="142" rx="12"/>
   <text x="877" y="357" class="name">PluginGameClient</text>
-  <text x="877" y="388">合并插件设置，转发命令与事件</text>
+  <text x="877" y="388">合并游戏与插件设置，提交保存事务</text>
   <text x="877" y="417">默认 legacy → 平台 GameClient</text>
   <text x="877" y="446">自选协议 → GameProtocol</text>
   <path d="M28 494H1092" stroke="#41536b"/>

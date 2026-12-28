@@ -16,6 +16,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import kim.der.relaycn.rwgdx.plugin.UiSelection
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -88,11 +89,9 @@ class PluginPickerActivity : Activity() {
     private fun readDeclarations(declarations: List<kim.der.relaycn.rwframework.plugin.PluginDeclaration> =
         AndroidPluginLoader.declarations(this)) {
         AndroidPluginArchive.validateDeclarations(declarations)
-        val interfaces = declarations.flatMap { it.uiIds }.sorted()
-        val protocols = declarations.flatMap { it.protocolIds }.sorted()
-        require(interfaces.distinct().size == interfaces.size && protocols.distinct().size == protocols.size) {
-            "多个插件提供同一界面或协议，请取消重复应用的选择"
-        }
+        val available = UiSelection.available(declarations)
+        val interfaces = available.flatMap { it.uiIds }.sorted()
+        val protocols = available.flatMap { it.protocolIds }.sorted()
         val preferences = AndroidPluginLoader.preferences(this)
         val selectedUi = intent.getStringExtra("rw.ui") ?: preferences.getString("ui", "rmlui")
         val selectedProtocol = intent.getStringExtra("rw.protocol") ?: preferences.getString("protocol", "legacy")
@@ -103,7 +102,7 @@ class PluginPickerActivity : Activity() {
             bind(ui, uiIds, selectedUi)
             bind(protocol, protocolIds, selectedProtocol)
             status.text = intent.getStringExtra("rw.plugin.error") ?: if (uiIds.isEmpty()) "尚未安装界面插件，请导入 APK 或选择已安装应用。"
-                else "已找到 ${declarations.size} 个插件；请选择界面后启动。"
+                else "可用插件 ${available.size} / ${declarations.size}，请选择界面后启动。"
             intent.removeExtra("rw.plugin.error")
         }
     }
@@ -181,6 +180,9 @@ class PluginPickerActivity : Activity() {
         val saved = AndroidPluginLoader.preferences(this).edit()
             .putString("ui", selectedUi).putString("protocol", selectedProtocol).commit()
         if (!saved) { status.text = "无法保存选择，请重试。"; return }
+        // 返回启动页时重新读取游戏中保存的选择。
+        intent.removeExtra("rw.ui")
+        intent.removeExtra("rw.protocol")
         startActivity(Intent(this, RwGdxActivity::class.java)
             .putExtra("rw.ui", selectedUi).putExtra("rw.protocol", selectedProtocol))
     }

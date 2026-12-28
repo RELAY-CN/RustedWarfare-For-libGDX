@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Process
 import dalvik.system.DexClassLoader
 import kim.der.relaycn.rwframework.plugin.PluginDeclaration
+import kim.der.relaycn.rwgdx.plugin.UiSelection
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -16,6 +17,8 @@ import java.util.zip.ZipFile
 class AndroidPluginLoader(context: Context, ui: String, protocol: String?) {
     /** 加载选定归档及其依赖的类加载器，无需外部文件时直接复用宿主加载器。 */
     val loader: ClassLoader
+    /** 游戏内设置与启动页使用同一份选择记录。 */
+    val selection: UiSelection
     init {
         val directory = directory(context)
         val jars = if (directory.exists()) {
@@ -24,8 +27,13 @@ class AndroidPluginLoader(context: Context, ui: String, protocol: String?) {
         } else emptyList()
         val applications = selectedApplications(context)
         val groups = jars.map { listOf(it) } + applications.map { it.archives }
-        val archives = AndroidPluginArchive.selectedArchives(groups, ui, protocol,
+        val resolved = AndroidPluginArchive.resolve(groups, ui, protocol,
             PluginDeclaration.discover(javaClass.classLoader!!))
+        val archives = resolved.archives
+        val preferences = preferences(context)
+        selection = UiSelection(resolved.catalog, ui, preferences.getString("ui", null)) { id ->
+            check(preferences.edit().putString("ui", id).commit()) { "无法保存界面选择，请重试。" }
+        }
         archives.filter { it in jars }.forEach { file ->
             ZipFile(file).use { check(it.getEntry("classes.dex") != null) { "Android plugin lacks classes.dex: ${file.name}" } }
             check(file.setReadOnly()) { "Cannot protect Android plugin: ${file.name}" }

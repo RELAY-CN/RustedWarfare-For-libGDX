@@ -80,8 +80,10 @@ public final class AndroidPluginArchiveTest {
             Path arm = Files.write(root.resolve("arm.apk"), archive("arm.Entry", "lib/arm64-v8a/libsample.so"));
             var builtin = new PluginDeclaration(new PluginDescriptor("builtin.plugin", "1", 1, Set.of()),
                 "builtin.Entry", Set.of("builtin"), Set.of(), Set.of());
-            var selectedArchives = AndroidPluginArchive.INSTANCE.selectedArchives(List.of(List.of(arm.toFile())),
+            var selection = AndroidPluginArchive.INSTANCE.resolve(List.of(List.of(arm.toFile())),
                 "builtin", "legacy", List.of(builtin));
+            check(selection.getCatalog().size() == 2, "设置页应能看到尚未加载的插件声明");
+            var selectedArchives = selection.getArchives();
             check(selectedArchives.isEmpty(), "未选中 ARM 插件进入加载列表");
             check(AndroidPluginNativeLibraries.INSTANCE.prepare(selectedArchives, libraries.toFile(), List.of("x86_64")).isEmpty(),
                 "未选中 ARM 插件阻挡内置 UI");

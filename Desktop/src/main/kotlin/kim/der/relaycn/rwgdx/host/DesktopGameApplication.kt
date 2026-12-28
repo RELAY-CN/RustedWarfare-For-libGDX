@@ -139,13 +139,13 @@ class DesktopGameApplication(
         client = DesktopGameClient(engine, view, this)
         onLoading?.invoke("正在加载界面插件")
         pluginLoader = DesktopPluginLoader(DesktopPluginLoader.directory())
-        val uiId = System.getProperty("rw.ui", "rmlui")
+        val uiId = DesktopPluginPicker.initialUi()
         plugins = GdxPlugins(client, this, object : UiAssets {
             override fun image(name: String): ByteArray {
                 require(name.matches(Regex("[a-z0-9_]+")))
                 return Gdx.files.internal("res/drawable/$name.png").readBytes()
             }
-        }, pluginLoader.loader, uiId, System.getProperty("rw.protocol"),
+        }, pluginLoader.loader, DesktopPluginPicker.selection(pluginLoader.loader, uiId), System.getProperty("rw.protocol"),
             extraServices = mapOf(FrameCapture::class.java to capture))
         if (uiId == "librocket") DesktopNativeLibraries.initializeLibRocket(pluginLoader.loader)
         ui = GameUiController(plugins.client, this)

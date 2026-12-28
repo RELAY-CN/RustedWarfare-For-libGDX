@@ -28,6 +28,7 @@ object OriginalNativeCheck {
         val server = GameContentSnapshot.Server("local", "<b>测试</b>", "localhost:5123", "Big Island & 海岛", 1, 4, true, "1.15")
         val commands = mutableListOf<GameCommand>()
         val requests = mutableListOf<GameContentRequest>()
+        val uiSetting = GameSetting("rwgdx.host.ui", "UI 框架", "rmlui", SettingKind.CHOICE, listOf("material", "rmlui"))
         val client = object : GameClient, GameContent {
             override fun snapshot() = GameSnapshot(phase = when {
                 connecting -> GamePhase.CONNECTING
@@ -36,7 +37,7 @@ object OriginalNativeCheck {
             },
                 room = room, maps = listOf(GameMap(sandbox, "Big Island")), settings = listOf(
                 GameSetting("showUnitWaypoints", "Waypoints", "true", SettingKind.BOOLEAN),
-                GameSetting("showHp", "Health", "false", SettingKind.BOOLEAN)))
+                GameSetting("showHp", "Health", "false", SettingKind.BOOLEAN), uiSetting))
             override fun subscribe(listener: GameListener) = Subscription {}
             override fun submit(command: GameCommand, completion: (CommandResult) -> Unit) {
                 commands += command
@@ -113,7 +114,7 @@ object OriginalNativeCheck {
                 val bytes = File(root, originalInternalPath(name, true)).readBytes()
                 if (!name.endsWith(".rml") && !name.endsWith(".rcss")) return bytes
                 val source = bytes.toString(Charsets.UTF_8)
-                return (if (name.endsWith(".rcss")) originalStyle(source) else originalDocument(source) {
+                return (if (name.endsWith(".rcss")) originalStyle(source) else originalDocument(source, client) {
                     if (it.startsWith("i:")) checkNotNull(translations.getProperty(it.drop(2))) { it }
                     else interpreter.evaluate(it)?.toString().orEmpty()
                 }).toByteArray()
@@ -181,13 +182,16 @@ object OriginalNativeCheck {
             check(dom.getAttribute("showUnitWaypoints", "checked") != null)
             check(dom.getInnerRml("showUnitWaypoints").isNullOrEmpty()) { "标签会覆盖复选框" }
             check(dom.getAttribute("showHp", "checked") == null)
+            check(dom.getAttribute(uiSetting.id, "value") == "rmlui")
+            dom.setAttribute(uiSetting.id, "value", "material")
             check(boxes.keys == setOf(60, 90)) { "缺少复选框图像 $boxes" }
             val (x, y) = boxes.getValue(90)
             RmlNative.pointerMove(handle, x, y)
             RmlNative.pointerButton(handle, 0, true)
             RmlNative.pointerButton(handle, 0, false)
             interpreter.execute("saveSettings()")
-            check(commands.single() == GameCommand.ApplySettings(mapOf("showUnitWaypoints" to "false", "showHp" to "false"))) { "$boxes $commands" }
+            check(commands.single() == GameCommand.ApplySettings(mapOf("showUnitWaypoints" to "false", "showHp" to "false",
+                uiSetting.id to "material"))) { "$boxes $commands" }
             open("settingsKeyBinding")
             check(dom.getInnerRml("key-0-0") == "W")
             val select = checkNotNull(dom.getAttribute("key-0-0", "onclick"))
@@ -425,13 +429,15 @@ object OriginalNativeCheck {
             commands.clear()
             tap(400, 343)
             check(menu.page == GamePage.SETTINGS) { menu.page }
-            drag(294, 281, 294, 130)
+            drag(294, 325, 294, 130)
+            tap(300, 212)
+            check("material" in dom.getInnerRml("page").orEmpty())
             tap(45, 112)
             rejectSettings = true
             menu.input(UiInput.KeyDown(Input.Keys.BACK))
             check(posted.isNotEmpty()) { "保存回调未交回宿主线程" }
             draw()
-            val settings = GameCommand.ApplySettings(mapOf("showUnitWaypoints" to "false"))
+            val settings = GameCommand.ApplySettings(mapOf("showUnitWaypoints" to "false", uiSetting.id to "material"))
             check(commands.single() == settings && menu.page == GamePage.SETTINGS) { commands }
             check("未能保存" in dom.getInnerRml("message").orEmpty())
             rejectSettings = false
@@ -440,7 +446,7 @@ object OriginalNativeCheck {
             tap(752, 23)
             check(commands == listOf(settings, settings) && menu.page == GamePage.MAIN_MENU) { commands }
             tap(400, 343)
-            drag(294, 281, 440, 281)
+            drag(294, 325, 440, 325)
             tap(752, 23)
             val volume = (commands.last() as GameCommand.ApplySettings).values
             check(volume.keys == setOf("musicVolume") && volume.getValue("musicVolume").toFloat() in 0.7f..0.9f) { volume }

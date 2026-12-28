@@ -1,5 +1,6 @@
 package kim.der.relaycn.rwgdx.originalrml
 
+import kim.der.relaycn.rwgdx.ui.escapeRml
 import com.badlogic.gdx.Input
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwframework.ui.GamePage.*
