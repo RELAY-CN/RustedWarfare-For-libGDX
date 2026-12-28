@@ -23,7 +23,7 @@ class SkirmishSelection(sandboxDefaults: SkirmishOptions? = null) {
 
     /** 循环选择 AI 数量，缩小人数时同步限制盟友数。 */
     fun nextCount() {
-        val count = if (options.aiCount == 7) minimum else options.aiCount + 1
+        val count = if (options.aiCount >= 7) minimum else options.aiCount + 1
         options = options.copy(aiCount = count, alliedAiCount = minOf(count, options.alliedAiCount))
     }
 
@@ -31,7 +31,7 @@ class SkirmishSelection(sandboxDefaults: SkirmishOptions? = null) {
     fun nextTeam() {
         options = when {
             !options.teamedUp -> SkirmishOptions(options.aiCount)
-            options.alliedAiCount == minOf(3, options.aiCount) -> SkirmishOptions(options.aiCount, 0, false)
+            options.alliedAiCount >= minOf(3, options.aiCount) -> SkirmishOptions(options.aiCount, 0, false)
             else -> options.copy(alliedAiCount = options.alliedAiCount + 1)
         }
     }

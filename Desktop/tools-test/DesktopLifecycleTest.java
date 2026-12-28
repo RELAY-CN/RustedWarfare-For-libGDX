@@ -33,7 +33,9 @@ import kim.der.relaycn.rwframework.ui.GameContentSnapshot;
 import kim.der.relaycn.rwframework.ui.GameEvent;
 import kim.der.relaycn.rwframework.ui.GameListener;
 import kim.der.relaycn.rwframework.ui.GameSnapshot;
+import kim.der.relaycn.rwframework.ui.SkirmishOptions;
 import kim.der.relaycn.rwframework.ui.UiHost;
+import kim.der.relaycn.rwgdx.ui.SkirmishSelection;
 import kim.der.relaycn.rwgdx.host.ServerDirectory;
 import kim.der.relaycn.rwgdx.host.PasswordInput;
 import kim.der.relaycn.rwgdx.host.CrashReporting;
@@ -49,6 +51,7 @@ import sun.misc.Unsafe;
 /** 不启动原版引擎，直接验证宿主投递与客户端生产关闭入口的可观察结果。 */
 public final class DesktopLifecycleTest {
     public static void main(String[] args) throws Exception {
+        skirmishSelectionWraps();
         captureFollowsHostLifetime();
         callbackStaysWithOriginalApplication();
         cancellationClosesSocketWhenCallbackFails();
@@ -65,6 +68,21 @@ public final class DesktopLifecycleTest {
         validateSettings();
         reportingRequiresHostConsent();
         System.out.println("PASS: frame capture, desktop lifecycle, server directory, keys, settings and reporting consent");
+    }
+
+    private static void skirmishSelectionWraps() {
+        var selection = new SkirmishSelection(new SkirmishOptions(7, 3, true));
+        selection.nextTeam();
+        check(selection.getOptions().equals(new SkirmishOptions(7, 0, false)), "末项应切换到混战");
+        selection.nextTeam();
+        check(selection.getOptions().equals(new SkirmishOptions(7, 0, true)), "混战后应回到对抗玩家");
+        selection.nextTeam();
+        selection.nextCount();
+        check(selection.getOptions().equals(new SkirmishOptions(0, 0, true)), "沙盒归零时应清空盟友");
+        var skirmish = new SkirmishSelection(null);
+        while (skirmish.getOptions().getAiCount() < 7) skirmish.nextCount();
+        skirmish.nextCount();
+        check(skirmish.getOptions().getAiCount() == 1, "遭遇战至少需要一个 AI");
     }
 
     private static void captureFollowsHostLifetime() throws Exception {
