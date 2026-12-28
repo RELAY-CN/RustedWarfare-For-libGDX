@@ -71,6 +71,11 @@ public final class DesktopLifecycleTest {
     }
 
     private static void skirmishSelectionWraps() {
+        var extended = new SkirmishSelection(new SkirmishOptions(9, 4, true));
+        extended.nextTeam();
+        check(extended.getOptions().equals(new SkirmishOptions(9, 0, false)), "扩展队伍应回环至混战");
+        extended.nextCount();
+        check(extended.getOptions().equals(new SkirmishOptions(0, 0, false)), "扩展人数应回环至零");
         var selection = new SkirmishSelection(new SkirmishOptions(7, 3, true));
         selection.nextTeam();
         check(selection.getOptions().equals(new SkirmishOptions(7, 0, false)), "末项应切换到混战");
