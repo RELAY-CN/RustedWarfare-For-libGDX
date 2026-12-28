@@ -211,6 +211,15 @@ class PluginPickerActivity : Activity() {
                     selectedProtocol ?: intent.getStringExtra("rw.protocol") ?: preferences.getString("protocol", "legacy"))
                 val editor = preferences.edit().putStringSet("packages", enabled)
                 if (selectedUi != null) editor.putString("ui", selectedUi)
+                // 仅允许已验证的 Material 提供方修改主题，旧版结果保留既有偏好。
+                val colorKey = AndroidPluginLoader.MATERIAL_DYNAMIC_COLOR
+                if (selectedUi == "material" && data.hasExtra(colorKey)) {
+                    // 类型不匹配时 getBooleanExtra 会返回默认值，需先确认原始类型。
+                    @Suppress("DEPRECATION")
+                    val enabledColor = data.extras?.get(colorKey) as? Boolean
+                    requireNotNull(enabledColor) { "动态色配置必须为布尔值" }
+                    editor.putBoolean(colorKey, enabledColor)
+                }
                 if (selectedProtocol != null) editor.putString("protocol", selectedProtocol)
                 check(editor.commit()) { "无法保存配置" }
                 if (selectedUi != null) intent.removeExtra("rw.ui")

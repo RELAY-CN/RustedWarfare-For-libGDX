@@ -58,6 +58,8 @@ class AndroidPluginLoader(context: Context, ui: String, protocol: String?) {
 
     /** 提供插件目录、选择记录和已安装插件应用的发现入口。 */
     companion object {
+        /** Material 配置页返回的动态色开关，旧版插件默认启用。 */
+        const val MATERIAL_DYNAMIC_COLOR = "rw.material.dynamicColor"
         /** 用于查找和打开插件配置页面的 Intent 动作。 */
         const val CONFIGURE_ACTION = "kim.der.relaycn.rwframework.CONFIGURE_PLUGIN"
         /** 返回应用私有文件目录下的插件路径，调用本方法不会创建目录。 */

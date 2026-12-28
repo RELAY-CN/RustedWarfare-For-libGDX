@@ -113,6 +113,8 @@ class AndroidGameApplication(
 
     private fun materialTheme(): Map<Class<*>, Any> {
         if (uiId != "material" || Build.VERSION.SDK_INT < 31) return emptyMap()
+        val preferences = AndroidPluginLoader.preferences(activity)
+        if (!preferences.getBoolean(AndroidPluginLoader.MATERIAL_DYNAMIC_COLOR, true)) return emptyMap()
         // 每次启动读取当前壁纸色，Android ARGB 转为主题使用的 RGB 十六进制。
         fun color(id: Int) = (activity.getColor(id) and 0xffffff).toString(16).padStart(6, '0')
         val theme = object : DesignedGameUiTheme(
