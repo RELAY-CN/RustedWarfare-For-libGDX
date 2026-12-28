@@ -84,3 +84,16 @@ tasks.register<JavaExec>("bundleGame") {
         result.result.get().assertNormalExitValue()
     }
 }
+
+// 从通用桌面包派生单平台包，保留宿主入口和原有许可证。
+val desktopBundle = layout.buildDirectory.file("dist/game-lib.jar")
+tasks.register<Zip>("bundleWindowsX64") {
+    dependsOn("bundleGame")
+    destinationDirectory.set(layout.buildDirectory.dir("dist"))
+    archiveFileName.set("game-lib-windows-x64.jar")
+    from(zipTree(desktopBundle)) {
+        exclude("linux/**", "macos/**", "windows/x86/**")
+        exclude("META-INF/linux/**", "META-INF/macos/**", "META-INF/windows/x86/**")
+        exclude("libgdx*.so", "libgdx*.dylib", "gdx.dll", "gdx-freetype.dll")
+    }
+}
