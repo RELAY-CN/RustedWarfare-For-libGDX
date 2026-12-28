@@ -1,26 +1,36 @@
 # Rusted Warfare · libGDX
 
-用 libGDX 运行《铁锈战争》1.15 的桌面和 Android 客户端，复用原版游戏逻辑、地图与素材。`UI-Plugin/` 提供五个独立界面模块：libRocket、RmlUi-libRocket、MaterialDesign、HumanInterfaceGuidelines 和 FluentDesign，默认选择 `rmlui`。游戏启动页负责安装和选择外部插件，界面通过 Framework 的 `GameUi`、`GameClient` 和 `GameContent` 接入业务。
+用 libGDX 在桌面和 Android 上运行《铁锈战争》1.15。两端复用原版游戏逻辑与地图，默认界面 `rmlui` 在桌面读取原版 RML，在 Android 加载独立的触控菜单。
 
-默认的 RmlUi 插件在桌面加载原版 RML，在 Android 使用参考原版 1.15 APK 的独立触控界面。Windows x64 已启动五个界面。Material、HIG 和 Fluent 已在桌面窗口、窄屏和紧凑横屏下核对导航与联机表单。
+[下载构建产物](https://github.com/RELAY-CN/RustedWarfare-For-libGDX/actions/workflows/libgdx.yml) · [从源码构建](docs/build.md) · [选择 UI 插件](UI-Plugin/README.md) · [架构说明](docs/architecture.md)
 
-Windows x64 与 Android 9 x86-64 模拟器已通过本机 TCP 转发互为房主，使用原版协议验证私有房密码、聊天和开局。候场时房主关房，访客会收到断线提示并可重新加入。已经开局时保留战场，可从暂停菜单离开。公网目录、中转和实体机仍待验证。
+| 运行方式 | 下载文件 | 启动步骤 |
+| --- | --- | --- |
+| 桌面整包 | `game-all.jar` | 放入原版 1.15 游戏目录的副本，用 Java 17+ 运行 `java -jar game-all.jar`。内含五个界面插件。 |
+| 桌面独立插件 | `desktop-modular.zip` | 解压到游戏目录副本，保持 `plugins/` 与 `game-lib.jar` 同级，运行 `java -jar game-lib.jar`。 |
+| Android | `android.zip` | 安装游戏 APK，在启动页导入界面 APK，或选择已安装的插件应用。 |
+
+macOS 启动时在 `-jar` 前加 `-XstartOnFirstThread`。桌面和 Android 均提供 RmlUi、Material、HIG 和 Fluent。libRocket 目前支持 Windows x86/x64 和 Linux x64。
 
 ## 运行画面
 
-Linux x86-64 桌面已从 RmlUi 中文菜单进入单人地图 *Bridges Over Lava*。[菜单截图](docs/images/gdx-rmlui-menu.png)
-
-![Linux 桌面的 Bridges Over Lava 单人对局，可见工程车、建造栏和小地图](docs/images/linux-bridges-over-lava.png)
-
-Android 9 x86-64 模拟器使用 `rmlui` 插件进入战役第一关 *Dividing River*。已验证选图滚动、设置保存、返回键暂停和继续对局，以及退回插件选择页后在同一进程内重新启动。安装包名为 `com.corrodinggames.rts.relaycn.libgdx`。
-
-两端均可从单人游戏进入沙盒编辑器。Android 建造时先选中工程车，点建造栏里的建筑，再点地图预览位置，最后点左下角的勾确认。已在跨端对局中用这套操作建成陆军工厂。
-
-| Android 主菜单 | 遭遇战选图 |
+| Linux x86-64 · RmlUi 中文主菜单 | Linux x86-64 · Bridges Over Lava |
 | --- | --- |
-| ![Android 竖排触控主菜单](docs/images/android-rmlui-menu.png) | ![三列缩略图和难度选择](docs/images/android-rmlui-maps.png) |
+| ![桌面 RmlUi 中文主菜单](docs/images/gdx-rmlui-menu.png) | ![桌面单人对局中的工程车、建造栏和小地图](docs/images/linux-bridges-over-lava.png) |
 
-![Android 9 上的 Dividing River 战役和工程车建造栏](docs/images/android-dividing-river.png)
+| Android · 遭遇战选图 | Android · Interlocked 对局 |
+| --- | --- |
+| ![非常困难难度，5 个 AI，其中 2 个盟友](docs/images/android-rmlui-maps.png) | ![选中工程车后右侧显示建造栏，右上显示资金与收入](docs/images/android-interlocked.png) |
+
+上方两张 Android 截图来自 `33bc670` 在 Android 9 x86-64 模拟器上的运行。进入[触控主菜单](docs/images/android-rmlui-menu.png)后，选择单人战役或遭遇战。选中工程车，点建造栏里的建筑，再点地图预览位置，最后点左下角的勾确认。[战役第一关 Dividing River](docs/images/android-dividing-river.png)
+
+Windows x64 和 Android 9 模拟器已通过本机 TCP 转发互为房主，使用原版协议验证私有房密码、聊天和开局。公网目录、中转和 Android 实体设备仍待验证。
+
+## 宿主与插件
+
+![桌面和 Android 宿主通过 Framework 连接界面、客户端和原版引擎，UI 绘制后按需读回窗口](docs/images/architecture.svg)
+
+界面通过 `GameClient` 提交操作，通过 `GameUiController` 接收状态。宿主默认使用原版协议 `legacy`。插件加载、协议选择与截图时机见[宿主架构](docs/architecture.md)。
 
 ## 文档
 

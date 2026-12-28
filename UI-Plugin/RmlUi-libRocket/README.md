@@ -28,7 +28,7 @@ gradle :UI-Plugin:RmlUi-libRocket:verifyOriginalScripts :UI-Plugin:RmlUi-libRock
 
 插件 APK 自带 [移动版 RML 与 RCSS](src/main/resources/rw-mobile/)，标题、按钮、帮助图、地图缩略图、翻译和字体由游戏宿主提供。构建只需准备 SDK Platform 35、Build Tools 35.0.0、NDK r28c、CMake 和 Ninja，无需桌面游戏目录。打包任务生成四种 ABI 的 JNI 库。
 
-主菜单和单人模式参考原版 Android 1.15 布局。点击地图启动对局，在列表上竖向拖动可滚动，横拖滑条可调节音量。设置页的保存键和系统返回键都会提交修改，失败时保留草稿。对局中按返回键可暂停。遭遇战可切换难度，宿主目前固定最多 4 个 AI 对抗玩家。沙盒、外部地图、模组和服务器目录尚未接通，界面会提示原因。[运行截图](../../README.md#运行画面)
+主菜单和单人模式参考原版 Android 1.15 布局。点击地图启动对局，在列表上竖向拖动可滚动，横拖滑条可调节音量。设置页的保存键和系统返回键都会提交修改，失败时保留草稿。对局中按返回键可暂停。遭遇战选图时可调整难度、AI 数量和盟友数量。沙盒、外部地图、模组和服务器目录尚未接通，界面会提示原因。[运行截图](../../README.md#运行画面)
 
 ```shell
 gradle :UI-Plugin:RmlUi-libRocket:alignApk -PframeworkLocal "-PandroidSdk=/opt/android-sdk" "-PandroidNdk=/opt/android-ndk-r28c"

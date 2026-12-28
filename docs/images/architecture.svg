@@ -1,42 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-labelledby="title desc">
-  <title id="title">libGDX 宿主的 UI 业务与引擎绘图架构</title>
-  <desc id="desc">桌面和 Android 宿主装配插件、Controller 与 UiHost。UI 向 PluginGameClient 提交命令，装饰层连接平台 GameClient 或选定 GameProtocol。Controller 读取初始快照并经 UiHost.post 投递订阅。legacy 路径的原版引擎另经平台 renderer 使用 Core 图形适配；GameClient 不承担绘图。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="650" viewBox="0 0 1120 650" role="img" aria-labelledby="title desc">
+  <title id="title">libGDX 双端宿主与一帧的执行顺序</title>
+  <desc id="desc">桌面和 Android 宿主装配所选插件。UI 向 PluginGameClient 提交操作，控制器向 UI 传递状态。原版协议使用平台客户端。引擎通过平台渲染器和 Core 绘图，宿主在 afterFrame 后绘制 UI，再按需截图。</desc>
   <defs>
-    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="#7dd3cf"/></marker>
-    <style>text{font-family:Microsoft YaHei,Segoe UI,sans-serif;fill:#f2f6fa}.h{font-size:21px}.s{font-size:16px;fill:#b1c3d3}.line{fill:none;stroke:#7dd3cf;stroke-width:2;marker-end:url(#arrow)}</style>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 7 3.5 0 7Z" fill="#8cdcd0"/></marker>
+    <style>
+      text { font: 20px 'Segoe UI', 'Microsoft YaHei', sans-serif; fill: #c8d7e4; text-anchor: middle }
+      .name { font-weight: 650; font-size: 25px; fill: #ffffff }
+      .label { fill: #96e7d7; font-weight: 600 }
+      .host { fill: #203650; stroke: #55799c }
+      .api { fill: #123d41; stroke: #51b9aa }
+      .link { fill: none; stroke: #8cdcd0; stroke-width: 2.5; marker-end: url(#tip) }
+    </style>
   </defs>
-  <rect width="1200" height="900" rx="18" fill="#101c29"/>
-  <text x="40" y="48" font-size="28" font-weight="700">Rusted Warfare · libGDX 宿主架构</text>
-  <rect x="40" y="85" width="1120" height="86" rx="12" fill="#1e3549" stroke="#547d98"/>
-  <text x="62" y="119" class="h">Desktop / Lwjgl3Application　　Android / AndroidApplication</text>
-  <text x="62" y="148" class="s">平台提供窗口、输入、帧循环、音频和生命周期，并装配 UI、业务客户端与引擎 renderer</text>
-  <path d="M240 171V225" class="line"/><text x="260" y="204" class="s">生命周期 / 输入</text>
-  <path d="M1100 171V360" class="line"/><text x="1006" y="204" class="s">装配 client</text>
-  <rect x="40" y="225" width="460" height="80" rx="12" fill="#153e42" stroke="#7dd3cf"/>
-  <text x="62" y="258" class="h">GameUiController + UiHost</text>
-  <text x="62" y="286" class="s">UI 替换 · 订阅代次 · 渲染线程投递</text>
-  <path d="M240 305V360" class="line"/><text x="260" y="339" class="s">生命周期 / 快照 / 事件</text>
-  <path d="M850 360V266H500" class="line"/><text x="620" y="246" class="s">subscribe → UiHost.post</text>
-  <rect x="40" y="360" width="460" height="98" rx="12" fill="#1e3549" stroke="#547d98"/>
-  <text x="62" y="396" class="h">GameUi · Classic / Scene2D / RmlUi</text>
-  <text x="62" y="431" class="s">声明发现 → 选定插件 → 注册 GameUiFactory</text>
-  <path d="M500 410H660" class="line"/><text x="519" y="391" class="s">submit 命令</text>
-  <rect x="660" y="360" width="500" height="98" rx="12" fill="#1e3549" stroke="#547d98"/>
-  <text x="682" y="396" class="h">PluginGameClient</text>
-  <text x="682" y="431" class="s">转发命令与事件 · 合并插件设置快照</text>
-  <path d="M910 458V510" class="line"/><text x="930" y="490" class="s">委托选定客户端</text>
-  <rect x="660" y="510" width="500" height="98" rx="12" fill="#1e3549" stroke="#547d98"/>
-  <text x="682" y="546" class="h">平台 GameClient / 可选 GameProtocol</text>
-  <text x="682" y="581" class="s">legacy 使用 Desktop / AndroidGameClient</text>
-  <path d="M910 608V660" class="line"/><text x="930" y="640" class="s">legacy 业务操作</text>
-  <rect x="660" y="660" width="500" height="98" rx="12" fill="#1e3549" stroke="#547d98"/>
-  <text x="682" y="696" class="h">原版游戏引擎</text>
-  <text x="682" y="731" class="s">模拟 / 游戏状态 / 发起绘图调用</text>
-  <path d="M660 709H500" class="line"/><text x="540" y="689" class="s">绘图</text>
-  <rect x="40" y="660" width="460" height="98" rx="12" fill="#153e42" stroke="#7dd3cf"/>
-  <text x="62" y="696" class="h">平台 renderer → Core 图形适配</text>
-  <text x="62" y="731" class="s">GdxCanvas / GdxImage / GdxPaint → libGDX</text>
-  <text x="40" y="812" class="s">协议选择：rw.protocol 显式指定，省略时使用 legacy；只装载选定插件及其依赖。</text>
-  <text x="40" y="845" class="s">RmlUi 自有 JNI 绘制路径；原生库支持范围与构建步骤见构建文档。</text>
-  <text x="40" y="878" class="s">Desktop-LwJGL3 是独立的 Slick / libRocket 兼容模块，不在上方官方 libGDX 宿主路径中。</text>
+  <rect width="1120" height="650" rx="18" fill="#0e1c2b"/>
+  <rect class="host" x="28" y="26" width="518" height="95" rx="12"/>
+  <text x="287" y="64" class="name">Desktop · DesktopLauncher</text>
+  <text x="287" y="98">LWJGL3 窗口 · 键鼠 · 插件 JAR</text>
+  <rect class="host" x="574" y="26" width="518" height="95" rx="12"/>
+  <text x="833" y="64" class="name">Android · RwGdxActivity</text>
+  <text x="833" y="98">Surface · 触控 · 插件 APK</text>
+  <path d="M287 121V146H833V121" fill="none" stroke="#8cdcd0" stroke-width="2.5"/>
+  <path d="M560 146V172" class="link"/>
+  <rect class="api" x="28" y="175" width="1064" height="84" rx="12"/>
+  <text x="560" y="210" class="name">Framework API · GameUiController + UiHost</text>
+  <text x="560" y="240">宿主装配选中的插件及其依赖，控制器管理界面生命周期</text>
+  <path class="link" d="M238 259V318"/>
+  <text x="300" y="296" class="label">状态</text>
+  <path class="link" d="M882 321V262"/>
+  <text x="805" y="296" class="label">订阅事件</text>
+  <rect class="host" x="28" y="321" width="430" height="142" rx="12"/>
+  <text x="243" y="357" class="name">GameUi · 界面插件</text>
+  <text x="243" y="388">RmlUi 通过 JNI 渲染文档</text>
+  <text x="243" y="417">libRocket 仅支持桌面</text>
+  <text x="243" y="446">Material · HIG · Fluent</text>
+  <path class="link" d="M458 394H659"/>
+  <text x="560" y="378" class="label">submit 操作</text>
+  <rect class="host" x="662" y="321" width="430" height="142" rx="12"/>
+  <text x="877" y="357" class="name">PluginGameClient</text>
+  <text x="877" y="388">合并插件设置，转发命令与事件</text>
+  <text x="877" y="417">默认 legacy → 平台 GameClient</text>
+  <text x="877" y="446">自选协议 → GameProtocol</text>
+  <path d="M28 494H1092" stroke="#41536b"/>
+  <text x="560" y="533" class="label">宿主渲染线程 · 原版引擎经平台渲染器和 Core 绘图</text>
+  <g class="api">
+    <rect x="28" y="557" width="182" height="62" rx="10"/>
+    <rect x="250" y="557" width="186" height="62" rx="10"/>
+    <rect x="476" y="557" width="166" height="62" rx="10"/>
+    <rect x="682" y="557" width="150" height="62" rx="10"/>
+    <rect x="872" y="557" width="220" height="62" rx="10"/>
+  </g>
+  <text x="119" y="595">beforeFrame</text>
+  <text x="343" y="595">原版引擎帧</text>
+  <text x="559" y="595">afterFrame</text>
+  <text x="757" y="595">绘制 UI</text>
+  <text x="982" y="595">按需 FrameCapture</text>
+  <path class="link" d="M210 588H247"/>
+  <path class="link" d="M436 588H473"/>
+  <path class="link" d="M642 588H679"/>
+  <path class="link" d="M832 588H869"/>
 </svg>

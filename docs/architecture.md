@@ -74,7 +74,7 @@ RmlUi 由 `OriginalRmlUiPlugin`（ID 为 `rmlui`）接入 `GameUi`。`RmlNative`
 
 桌面由 `OriginalGameScripts` 解释宿主的 `gui/` 文档。Android 加载插件中的 `rw-mobile/menu.rml` 与 `menu.rcss`，通过 `UiAssets` 和游戏资源读取原版图片。`AndroidMenu` 根据触摸方向区分滑条、滚动与点击，使用 `GameNavigation` 维护历史。页面关闭后忽略迟到的命令和输入回调，Surface 重建时保留当前页面和设置草稿。
 
-Windows x64 已验证五种界面启动。Linux x86-64 与 Android 9 x86-64 已从 RmlUi 菜单进入单人对局。Android 插件包含四种 ABI 的 JNI 库，其他三种 ABI 及 Linux x86 完整客户端仍待实测。[选择界面](build.md#选择界面) · [运行画面](../README.md#运行画面)
+Windows x64 已验证五种界面启动。Linux x86-64 与 Android 9 x86-64 已从 RmlUi 菜单进入单人对局。Android 插件包含四种 ABI 的 JNI 库，其余三种 Android ABI 仍待实测。[选择界面](build.md#选择界面) · [运行画面](../README.md#运行画面)
 
 ## LWJGL3 模块
 

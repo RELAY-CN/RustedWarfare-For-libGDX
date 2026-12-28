@@ -25,6 +25,12 @@ gradle :Desktop:bundleGame -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare
 
 `bundleGame` 调用 Framework 的 `HostedGameCli`，输出 `Desktop/build/dist/game-lib.jar`。用产物替换游戏目录副本里的 `game-lib.jar`，再用 Java 17 或更高版本从该目录启动。地图、字体和音频仍从游戏目录读取。
 
+只部署到 Windows x64 时，可从通用包派生单平台包。产物是 `Desktop/build/dist/game-lib-windows-x64.jar`，使用 64 位 Java 启动，插件仍放在 JAR 同级的 `plugins/` 中。
+
+```shell
+gradle :Desktop:bundleWindowsX64 -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare"
+```
+
 发布工作流还生成 `game-all.jar`，嵌套五个独立主题插件，包含 Windows x86/x64、Linux x64/ARM32/ARM64、macOS x64/ARM64 的 RmlUi JNI。宿主按 JVM 平台选库，外置同 ID 插件可以覆盖内嵌版本。
 
 ```shell
@@ -51,9 +57,9 @@ gradle :RmlUi:buildNative
 java -Drw.ui=rmlui -Drw.rmlui.library=/absolute/path/librw_rmlui.so -jar game-lib.jar
 ```
 
-`rw.rmlui.library` 指定动态库的绝对路径。省略时，桌面从插件 JAR 内的 `META-INF/natives/<平台>/` 解包加载，Android 使用 `System.loadLibrary("rw_rmlui")`。桌面 JNI 分发包通过 `:UI-Plugin:RmlUi-libRocket:bundleDesktop` 生成，具体产物和检查命令见[插件 README](../UI-Plugin/RmlUi-libRocket/README.md)。Linux x86 的库需显式配置路径及匹配的 JVM。原生构建任务为 `:RmlUi:buildNative`。[Gradle 声明](../RmlUi/build.gradle.kts) · [CMake 配置](../RmlUi/Native/CMakeLists.txt)
+`rw.rmlui.library` 指定动态库的绝对路径。省略时，桌面从插件 JAR 内的 `META-INF/natives/<平台>/` 解包加载，Android 使用 `System.loadLibrary("rw_rmlui")`。桌面 JNI 分发包通过 `:UI-Plugin:RmlUi-libRocket:bundleDesktop` 生成，具体产物和检查命令见[插件 README](../UI-Plugin/RmlUi-libRocket/README.md)。Linux 发行包提供 x64、ARM32 和 ARM64 三种架构。原生构建任务为 `:RmlUi:buildNative`。[Gradle 声明](../RmlUi/build.gradle.kts) · [CMake 配置](../RmlUi/Native/CMakeLists.txt)
 
-桌面原生任务使用 PATH 中的 CMake，支持 `-PrmluiSourceDir=<源码目录>` 和以分号分隔的 `-PnativeCmakeArgs=<CMake参数>`。Windows 使用 Ninja Multi-Config，先打开匹配目标架构的 MSVC 开发环境；构建 x86 时用 `-PnativeJdkHome=<32位JDK17目录>` 指定匹配的 JNI 头文件，并将同一路径传给 `nativeSmokeJavaHome`。libRocket 的新 FreeType 构建使用 x64 环境。Linux x86 JNI 库需要自行准备 32 位 JVM 和对应后端依赖。
+桌面原生任务使用 PATH 中的 CMake，支持 `-PrmluiSourceDir=<源码目录>` 和以分号分隔的 `-PnativeCmakeArgs=<CMake参数>`。Windows 使用 Ninja Multi-Config，先打开匹配目标架构的 MSVC 开发环境；构建 x86 时用 `-PnativeJdkHome=<32位JDK17目录>` 指定匹配的 JNI 头文件，并将同一路径传给 `nativeSmokeJavaHome`。libRocket 的新 FreeType 构建使用 x64 环境。
 
 Android 启动页支持导入插件 APK、选择已安装的插件应用、打开配置页和删除导入项。Activity 也接受 `rw.ui` Intent 参数，例如选择 RmlUi：
 
