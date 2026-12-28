@@ -16,7 +16,7 @@ LWJGL3 · GLFW / OpenGL / OpenAL
 
 `Desktop-LwJGL3` 是普通 Gradle 子模块。本文档中的“仓库根目录”指 libGDX 根目录；执行任务时使用 `:Desktop-LwJGL3:` 前缀。原版输入保留在模块的 `libs/`，构建产物写入模块的 `build/`。Gradle 缓存、CI 和 Java-Doc 由根项目管理。
 
-本模块提供 Windows x64、Windows x86、Linux x64 构建目标。libGDX 的 RmlUi 实现位于独立的 `RmlUi` 模块，Linux 32/64 位原生库已编译，具体用法见[根项目构建文档](../../docs/build.md#选择界面)。
+本模块提供 Windows x64、Windows x86、Linux x64 构建目标。libGDX 的 RmlUi 实现位于独立的 `RmlUi` 模块，平台矩阵与原生构建要求见 [RmlUi README](../../RmlUi/README.md)，具体用法见[根项目构建文档](../../docs/build.md#选择界面)。
 
 ## 图片与既有记录
 
