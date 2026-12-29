@@ -2,7 +2,7 @@
 
 ## 构建输入
 
-框架的 `API-Desktop-Hook` 和 `API-Desktop-Tools` 默认从 JitPack 获取，修订统一固定在 `buildSrc/src/main/kotlin/BuildDependencies.kt`。本地联调时，在 ASM-Framework 运行 `gradle publishToMavenLocal -PreleaseVersion=local -PunsignedLocal`，在 Framework-Api 运行 `gradle publishToMavenLocal -PasmLocal`，再在本项目的命令中加上 `-PframeworkLocal`。
+框架的 `API-Desktop-Hook` 和 `API-Desktop-Tools` 默认从 JitPack 获取，修订统一固定在 `buildSrc/src/main/kotlin/BuildDependencies.kt`。
 
 `Desktop-LwJGL3` 是 libGDX 仓库中的技术探索模块。以下命令均从 libGDX 仓库根目录执行，通过 `:Desktop-LwJGL3:` 选择任务；模块没有独立的 `settings.gradle.kts`、Gradle 缓存或 CI 配置。
 
@@ -32,13 +32,13 @@ Get-FileHash "D:/Games/Rusted Warfare/game-lib.jar" -Algorithm SHA256
 内置版会从 Adoptium 下载 Temurin 17.0.21.1+2 的 Windows x64 JRE。已有依赖缓存时，可以用本地 JRE ZIP 离线构建。ZIP 的 SHA-256 为 `739d8f2fd286dc2736d55cc8c9260980baefd275ad48cda242335bb0f08e0795`。
 
 ```powershell
-gradle --offline :Desktop-LwJGL3:bundleGame -PframeworkLocal "-PoriginalDir=D:/Games/Rusted Warfare" "-PjreArchive=D:/Downloads/OpenJDK17U-jre_x64_windows_hotspot_17.0.21.1_2.zip"
+gradle --offline :Desktop-LwJGL3:bundleGame "-PoriginalDir=D:/Games/Rusted Warfare" "-PjreArchive=D:/Downloads/OpenJDK17U-jre_x64_windows_hotspot_17.0.21.1_2.zip"
 ```
 
 Windows x86 和 Linux x64 的依赖也已放在仓库中。以下命令一次生成全部四个 JAR。
 
 ```powershell
-gradle :Desktop-LwJGL3:buildAll -PframeworkLocal
+gradle :Desktop-LwJGL3:buildAll
 ```
 
 ## GitHub Actions
@@ -78,8 +78,6 @@ linux-x64/           Linux x64 的游戏原生库
 `OffscreenMixins` 在原版类上局部应用注解，再交给 `LegacyBindings` 做 LWJGL 2→3 类型映射。
 它不写共享 `AsmRegistry`，与 Framework 的通用补丁、菜单补丁保持原有执行顺序。
 类型验证和写帧共用 `ClassHierarchy(ClassFileSource.fromLoader(loader), node)`，其中 loader 来自补丁入口。
-当前源码需要按上文本地联调顺序发布新版 ASM-Framework 和 Framework-Api；旧版 TargetClassContext 构造器不适用。
-
 | 原版行为 | 补丁实现 |
 | --- | --- |
 | `InternalTextureLoader.getTexture(ImageData,int)` 创建纹理 | `GeneratedTextureFactory` 用 `@Redirect(NEW)` 创建可持有离屏上下文的 `GeneratedTexture`；要求恰好一次匹配 |
@@ -93,7 +91,7 @@ Mixin 使用 Kotlin `object`，静态 handler 标注 `@JvmStatic`。NEW handler 
 补丁工具的编译 classpath 包含原版 Slick，运行包仍由 `bundled` 和 `main.output` 组装。
 
 该迁移要求 ASM-Framework `bee5ac1` 的 inline RETURN ordinal 筛选及 `64173f7` 的字段值绑定，
-当前按上文发布本地框架并用 `-PframeworkLocal` 构建。固定的远端旧依赖尚不支持此语义。
+构建时通过 JitPack 固定的 Framework 依赖引入。
 `require=1, allow=1` 校验选中点的数量；`verifySystemBytecode` 另外核对真实 JAR 的两个 RETURN、
 唯一 `inSafe=false` 写点与其后的 `lastUsed=null`，以及 FBO 赋值后立即传递 `this` 和新句柄的登记调用；
 `nativeSmoke` 检查运行行为。
@@ -103,8 +101,8 @@ Mixin 使用 Kotlin `object`，静态 handler 标注 `@JvmStatic`。NEW handler 
 `LegacyBindings` 的类型、描述符和调用操作码联动继续使用 `ClassRemapper`。
 
 ```bash
-gradle :Desktop-LwJGL3:portableCheck :Desktop-LwJGL3:verifyLinkage :Desktop-LwJGL3:verifySystemBytecode -PframeworkLocal
-gradle :Desktop-LwJGL3:nativeSmoke -PframeworkLocal
+gradle :Desktop-LwJGL3:portableCheck :Desktop-LwJGL3:verifyLinkage :Desktop-LwJGL3:verifySystemBytecode
+gradle :Desktop-LwJGL3:nativeSmoke
 ```
 
 `nativeSmoke` 使用真实转换后的运行包，检查纹理子类、早退保持、恢复绑定后清理、Finalizer/缓存字段删除、

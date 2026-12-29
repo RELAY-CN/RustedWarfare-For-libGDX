@@ -14,10 +14,10 @@
 
 ## 构建与安装
 
-按构建指南发布本地依赖后，从仓库根目录执行。
+从仓库根目录执行。
 
 ```shell
-gradle :UI-Plugin:HumanInterfaceGuidelines:bundleDesktop -PframeworkLocal
+gradle :UI-Plugin:HumanInterfaceGuidelines:bundleDesktop
 ```
 
 桌面产物为 `UI-Plugin/HumanInterfaceGuidelines/build/libs/HumanInterfaceGuidelines.jar`。通过宿主启动页导入，或放入游戏 JAR 同级 `plugins/`，再以 `-Drw.ui=hig` 选择。
@@ -25,7 +25,7 @@ gradle :UI-Plugin:HumanInterfaceGuidelines:bundleDesktop -PframeworkLocal
 Android 需要 SDK Platform 35 与 Build Tools 35.0.0。
 
 ```shell
-gradle :UI-Plugin:HumanInterfaceGuidelines:alignApk -PframeworkLocal "-PandroidSdk=/opt/android-sdk"
+gradle :UI-Plugin:HumanInterfaceGuidelines:alignApk "-PandroidSdk=/opt/android-sdk"
 ```
 
 待签名 APK 位于 `UI-Plugin/HumanInterfaceGuidelines/build/outputs/HumanInterfaceGuidelines-unsigned.apk`。配置签名后改用 `:UI-Plugin:HumanInterfaceGuidelines:bundleRelease`，生成同目录的 `HumanInterfaceGuidelines.apk`。签名与导入要求见[插件总览](../README.md#打包与安装)。

@@ -12,12 +12,12 @@
 
 ## 桌面构建与检查
 
-按构建指南准备本地 Framework、CMake 和 C/C++ 工具链，从仓库根目录执行。
+按构建指南准备CMake 和 C/C++ 工具链，从仓库根目录执行。
 
 ```bash
-gradle :UI-Plugin:RmlUi-libRocket:bundleDesktop -PframeworkLocal
-gradle :UI-Plugin:RmlUi-libRocket:verifyDesktopNative -PframeworkLocal
-gradle :UI-Plugin:RmlUi-libRocket:verifyOriginalScripts :UI-Plugin:RmlUi-libRocket:verifyOriginalNative -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare"
+gradle :UI-Plugin:RmlUi-libRocket:bundleDesktop
+gradle :UI-Plugin:RmlUi-libRocket:verifyDesktopNative
+gradle :UI-Plugin:RmlUi-libRocket:verifyOriginalScripts :UI-Plugin:RmlUi-libRocket:verifyOriginalNative "-PoriginalDir=/games/Rusted Warfare"
 ```
 
 桌面发行包位于 `UI-Plugin/RmlUi-libRocket/build/desktop/`，按构建平台命名，例如 `RmlUi-libRocket_win-x64.jar`。支持 Windows x86/x64、Linux x64/ARM32/ARM64、macOS x64/ARM64，JNI 静态链接 FreeType。Actions 的整包和独立目录 ZIP 合并全部七种 JNI。普通 `build/libs/RmlUi-libRocket.jar` 只包含插件与 RmlUi JVM 类，需另外配置原生库加载。
@@ -31,7 +31,7 @@ gradle :UI-Plugin:RmlUi-libRocket:verifyOriginalScripts :UI-Plugin:RmlUi-libRock
 主菜单和单人模式参考原版 Android 1.15 布局。点击地图启动对局，在列表上竖向拖动可滚动，横拖滑条可调节音量。设置页的保存键和系统返回键都会提交修改，失败时保留草稿。对局中按返回键可暂停。遭遇战选图时可调整难度、AI 数量和盟友数量。沙盒、外部地图、模组和服务器目录尚未接通，界面会提示原因。[运行截图](../../README.md#运行画面)
 
 ```shell
-gradle :UI-Plugin:RmlUi-libRocket:alignApk -PframeworkLocal "-PandroidSdk=/opt/android-sdk" "-PandroidNdk=/opt/android-ndk-r28c"
+gradle :UI-Plugin:RmlUi-libRocket:alignApk "-PandroidSdk=/opt/android-sdk" "-PandroidNdk=/opt/android-ndk-r28c"
 ```
 
 待签名产物为 `UI-Plugin/RmlUi-libRocket/build/outputs/RmlUi-libRocket-unsigned.apk`。配置正式签名后运行 `:UI-Plugin:RmlUi-libRocket:bundleRelease`，生成同目录的 `RmlUi-libRocket.apk`。签名变量与宿主导入流程见[插件总览](../README.md#打包与安装)。

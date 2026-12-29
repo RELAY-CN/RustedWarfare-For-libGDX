@@ -17,7 +17,7 @@
 按构建指南准备原版 `game-lib.jar`、CMake 和 C 工具链，再从仓库根目录运行。Windows 需 x64 MSVC 开发环境和 Ninja。运行时使用游戏安装目录中的原版文档、翻译与字体。
 
 ```shell
-gradle :UI-Plugin:libRocket:build :UI-Plugin:libRocket:bundleDesktop -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare"
+gradle :UI-Plugin:libRocket:build :UI-Plugin:libRocket:bundleDesktop "-PoriginalDir=/games/Rusted Warfare"
 ```
 
 产物为 `UI-Plugin/libRocket/build/libs/libRocket.jar`。插件直接读取游戏安装目录的 `assets/gui/`、`assets/translations/`、`res/drawable/` 和 `font/`，与引擎共用同一份原版资源。

@@ -8,10 +8,10 @@
 
 ## 构建调试包
 
-需要同一份 1.15 原版 APK 及其转换游戏类 JAR、Android SDK Platform 35 和 Build Tools 35.0.0。按构建指南准备 JDK、Gradle 与本地 Framework，从仓库根目录执行。
+需要同一份 1.15 原版 APK 及其转换游戏类 JAR、Android SDK Platform 35 和 Build Tools 35.0.0。按构建指南准备 JDK、Gradle，从仓库根目录执行。
 
 ```shell
-gradle :Android:bundleDebug -PframeworkLocal "-PoriginalAndroidJar=/games/android-1.15.jar" "-PoriginalApk=/games/RustedWarfare-1.15.apk" "-PandroidSdk=/opt/android-sdk"
+gradle :Android:bundleDebug "-PoriginalAndroidJar=/games/android-1.15.jar" "-PoriginalApk=/games/RustedWarfare-1.15.apk" "-PandroidSdk=/opt/android-sdk"
 ```
 
 输出为 `Android/build/outputs/rusted-warfare-libgdx-debug.apk`，包名为 `com.corrodinggames.rts.relaycn.libgdx`。构建会解码原资源、生成 R 类、应用 Framework 补丁并重打包。Apktool、离线资源和签名参数见构建指南。

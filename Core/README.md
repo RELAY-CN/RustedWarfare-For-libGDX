@@ -21,10 +21,10 @@ UI 插件选择主题及布局，实际业务和内容能力由宿主提供。�
 
 ## 构建
 
-按[构建指南](../docs/build.md#环境与框架依赖)发布本地 Framework 后，在仓库根目录执行。
+按[构建指南](../docs/build.md#环境与框架依赖)准备环境后，在仓库根目录执行。
 
 ```shell
-gradle :Core:compileKotlin :Core:jar -PframeworkLocal
+gradle :Core:compileKotlin :Core:jar
 ```
 
 库产物位于 `Core/build/libs/`，目标字节码为 Java 8。平台运行验证需使用 Desktop 或 Android 宿主。

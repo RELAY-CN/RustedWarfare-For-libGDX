@@ -6,21 +6,15 @@
 
 构建使用 JDK 25、Gradle 9.2.1 和 Kotlin DSL。`buildSrc` 统一 Framework 与 libGDX 依赖版本，各模块在自己的 `build.gradle.kts` 中定义构建任务。`Desktop` 的编译目标为 Java 17，`Core`、`Android` 和 `RmlUi` 为 Java 8。依赖包括 libGDX 1.13.1，以及 Framework 的 `API`、`API-Desktop-Hook`、`API-Desktop-Tools`、`API-Mobile-Hook`。
 
-以下示例使用 Maven Local。先在 ASM-Framework 仓库运行 `gradle publishToMavenLocal -PreleaseVersion=local -PunsignedLocal`，再在 Framework-Api 仓库运行以下命令。
-
-```shell
-gradle build publishToMavenLocal -PasmLocal
-```
-
-在本仓库使用 `-PframeworkLocal` 读取本地发布包。省略该参数时，从 JitPack 解析`buildSrc/src/main/kotlin/BuildDependencies.kt` 固定的 Framework 修订。
+Framework 依赖统一从 JitPack 解析，版本固定在 [BuildDependencies.kt](../buildSrc/src/main/kotlin/BuildDependencies.kt)。
 
 ## Desktop
 
 准备完整的 1.15 原版游戏目录，包括 `game-lib.jar`、`libs/android.jar`、`libs/android-platform-lib.jar` 和运行素材。以下命令分别编译源码和打包。
 
 ```shell
-gradle :Core:compileKotlin :Desktop:compileKotlin -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare"
-gradle :Desktop:bundleGame -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare"
+gradle :Core:compileKotlin :Desktop:compileKotlin "-PoriginalDir=/games/Rusted Warfare"
+gradle :Desktop:bundleGame "-PoriginalDir=/games/Rusted Warfare"
 ```
 
 `bundleGame` 调用 Framework 的 `HostedGameCli`，输出 `Desktop/build/dist/game-lib.jar`。用产物替换游戏目录副本里的 `game-lib.jar`，再用 Java 17 或更高版本从该目录启动。地图、字体和音频仍从游戏目录读取。
@@ -28,7 +22,7 @@ gradle :Desktop:bundleGame -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare
 只部署到 Windows x64 时，可从通用包派生单平台包。产物是 `Desktop/build/dist/game-lib-windows-x64.jar`，使用 64 位 Java 启动，插件仍放在 JAR 同级的 `plugins/` 中。
 
 ```shell
-gradle :Desktop:bundleWindowsX64 -PframeworkLocal "-PoriginalDir=/games/Rusted Warfare"
+gradle :Desktop:bundleWindowsX64 "-PoriginalDir=/games/Rusted Warfare"
 ```
 
 发布工作流还生成 `game-all.jar`，嵌套五个独立主题插件，包含 Windows x86/x64、Linux x64/ARM32/ARM64、macOS x64/ARM64 的 RmlUi JNI。宿主按 JVM 平台选库，外置同 ID 插件可以覆盖内嵌版本。
@@ -87,13 +81,13 @@ Android 构建使用 1.15 原版 APK、从该 APK 提取并转换的游戏类 JA
 | `freetypeSourceDir` | 可选，本地 FreeType 2.14.3 源码；省略时下载并核验源码归档 |
 
 ```shell
-gradle :Core:compileKotlin :Android:classes -PframeworkLocal "-PoriginalAndroidJar=/games/android-1.15.jar" "-PoriginalApk=/games/RustedWarfare-1.15.apk" "-PandroidSdk=/opt/android-sdk"
+gradle :Core:compileKotlin :Android:classes "-PoriginalAndroidJar=/games/android-1.15.jar" "-PoriginalApk=/games/RustedWarfare-1.15.apk" "-PandroidSdk=/opt/android-sdk"
 ```
 
 资源任务解码原 APK、合并官方 Android 后端的 AAR 资源、生成 R 类，并核对原版资源 ID。离线构建需提前缓存 Apktool，或传入 `-PapktoolJar=/tools/apktool-2.12.1.jar`。下列命令生成 `Android/build/outputs/rusted-warfare-libgdx-debug.apk`。
 
 ```shell
-gradle :Android:bundleDebug -PframeworkLocal "-PoriginalAndroidJar=/games/android-1.15.jar" "-PoriginalApk=/games/RustedWarfare-1.15.apk" "-PandroidSdk=/opt/android-sdk" "-PandroidNdk=/opt/android-ndk-r28c"
+gradle :Android:bundleDebug "-PoriginalAndroidJar=/games/android-1.15.jar" "-PoriginalApk=/games/RustedWarfare-1.15.apk" "-PandroidSdk=/opt/android-sdk" "-PandroidNdk=/opt/android-ndk-r28c"
 ```
 
 `RwGdxActivity` 通过 `DefaultAndroidGameIntegration` 创建渲染器和游戏客户端。游戏包保留引擎和 libGDX 后端，UI 插件独立发行。APK 包名为 `com.corrodinggames.rts.relaycn.libgdx`，可以与原版 1.15 同时安装。

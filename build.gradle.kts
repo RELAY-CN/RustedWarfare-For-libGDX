@@ -9,21 +9,15 @@ plugins {
 configure(subprojects.filter { it.path != ":Java-Doc" }) {
     apply(plugin = "org.jetbrains.dokka")
     apply(plugin = "org.jetbrains.kotlin.jvm")
-    val frameworkLocal = providers.gradleProperty("frameworkLocal").isPresent
 
     repositories {
         mavenCentral()
         exclusiveContent {
-            forRepositories(if (frameworkLocal) mavenLocal() else maven("https://jitpack.io"))
+            forRepository { maven("https://jitpack.io") }
             filter {
                 includeGroup(BuildDependencies.FRAMEWORK_GROUP)
-                if (frameworkLocal) includeModule("kim.der.relay-cn", "ASM-Framework")
+                includeModule("com.github.RELAY-CN", "ASM-Framework")
             }
-        }
-        // 本地 Framework 可以固定远端 ASM，两个依赖的解析来源不能由一个开关耦合。
-        exclusiveContent {
-            forRepository { maven("https://jitpack.io") }
-            filter { includeModule("com.github.RELAY-CN", "ASM-Framework") }
         }
     }
     extensions.configure<JavaPluginExtension> {

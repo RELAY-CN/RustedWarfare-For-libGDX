@@ -23,6 +23,7 @@ object OriginalNativeCheck {
         val sandbox = "maps/skirmish/[p2]Big Island (2p).tmx"
         var room: RoomSnapshot? = null
         var connecting = false
+        var sandboxDefaults = SkirmishOptions()
         var directory = false
         var refreshResult: ((GameContentResult) -> Unit)? = null
         val server = GameContentSnapshot.Server("local", "<b>测试</b>", "localhost:5123", "Big Island & 海岛", 1, 4, true, "1.15")
@@ -47,6 +48,7 @@ object OriginalNativeCheck {
                 capabilities = setOf(GameContentCapability.SCENARIOS, GameContentCapability.MODS,
                     GameContentCapability.KEY_BINDINGS, GameContentCapability.CHANGE_KEY_BINDINGS) +
                     if (directory) setOf(GameContentCapability.SERVER_DIRECTORY) else emptySet(),
+                sandboxDefaults = sandboxDefaults,
                 servers = if (directory) listOf(server, server.copy(id = "relay", unavailableReason = "需要中转")) else emptyList(),
                 keyBindings = listOf(GameContentSnapshot.KeyBinding("up", "Move & pan", listOf(GameContentSnapshot.KeyStroke("W"), null))),
                 scenarios = maps.map { GameContentSnapshot.Scenario(it.name, it.nameWithoutExtension,
@@ -212,6 +214,14 @@ object OriginalNativeCheck {
             dom.setAttribute("numberOfAIs", "value", "0")
             interpreter.execute("loadConfigAndStartNewSandbox(mode)")
             check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions(0))) { requests.last() }
+            sandboxDefaults = SkirmishOptions(9, 4)
+            open("sandboxOptions", sandbox)
+            interpreter.execute("loadConfigAndStartNewSandbox(mode)")
+            check(requests.last() == GameContentRequest.StartScenario("editor", 0, sandboxDefaults)) { requests.last() }
+            dom.setAttribute("aiTeams", "value", "5")
+            interpreter.execute("loadConfigAndStartNewSandbox(mode)")
+            check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions(9, 0, false))) { requests.last() }
+            sandboxDefaults = SkirmishOptions()
             open("levelOptions", sandbox)
             check(dom.getAttribute("numberOfAIs", "disabled") == null && dom.getAttribute("aiTeams", "disabled") == null)
             dom.setAttribute("numberOfAIs", "value", "6")

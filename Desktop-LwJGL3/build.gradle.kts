@@ -116,8 +116,8 @@ configurations[portableTestSource.implementationConfigurationName].extendsFrom(
 configurations[portableTestSource.runtimeOnlyConfigurationName].extendsFrom(configurations.testRuntimeOnly.get())
 
 dependencies {
-    bundled(BuildDependencies.framework(project, "API-Desktop-Hook"))
-    add(patcherSource.implementationConfigurationName, BuildDependencies.framework(project, "API-Desktop-Tools"))
+    bundled(BuildDependencies.framework("API-Desktop-Hook"))
+    add(patcherSource.implementationConfigurationName, BuildDependencies.framework("API-Desktop-Tools"))
     // ASM 是 Tools 的 implementation 依赖；注解编译复用其运行 classpath，不把工具打入游戏包。
     compileOnly(files(configurations[patcherSource.runtimeClasspathConfigurationName]))
     bundled("org.jetbrains.kotlin:kotlin-stdlib:2.4.21")

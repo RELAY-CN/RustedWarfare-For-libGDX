@@ -40,9 +40,9 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         check(File(resources, "assets/gui/mainMenu.rml").isFile) {
             "Original UI assets missing: run the game from its installation directory ($resources)"
         }
-        File(resources, "assets/translations/Strings.properties").inputStream().use { strings.load(it) }
+        File(resources, "assets/translations/Strings.properties").reader(Charsets.UTF_8).use { strings.load(it) }
         val chinese = File(resources, "assets/translations/Strings_zh_cn.properties")
-        if (chinese.isFile) chinese.inputStream().use { strings.load(it) }
+        if (chinese.isFile) chinese.reader(Charsets.UTF_8).use { strings.load(it) }
         strings.setProperty("menus.settings.option.sendReports", kim.der.relaycn.rwgdx.host.CrashReporting.LABEL)
         val native = try { NativeRocket(resources) } catch (failure: LinkageError) {
             throw IllegalStateException("libRocket cannot load the original rocketConnector native library. Configure java.library.path for this desktop architecture.", failure)

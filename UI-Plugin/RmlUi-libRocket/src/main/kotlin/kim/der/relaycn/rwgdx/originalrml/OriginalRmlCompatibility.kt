@@ -17,8 +17,6 @@ internal fun originalDocument(source: String, client: GameClient, resolve: (Stri
         .replace(styleBlock) { "<style>" + originalStyle(it.groupValues[1]) + "</style>" }
         // RmlUi 将嵌套的文字画在勾选图标上。保留 label 的 for 关联，改为相邻元素。
         .replace(checkboxLabel, "$1/>$2")
-        // RmlUi 初始化首个选项也触发 change，早于 showLevelOptions 禁用地图类型。
-        .replace(" onchange=\"showSandboxMapSelectOnChange()\"", "")
         .replace("src=\"_IMG_\"", "data-map-src=\"_IMG_\"")
         .replace(" _src=", " src=")
         .replace(Regex("<body(?![^>]*\\bid=)"), "<body id=\"body\"")

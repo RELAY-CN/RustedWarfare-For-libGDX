@@ -18,7 +18,7 @@ JNI 只传值与资源句柄，调用限定在同一渲染线程。脚本事件�
 
 ```shell
 gradle :RmlUi:buildNative
-gradle :UI-Plugin:RmlUi-libRocket:bundleDesktop -PframeworkLocal
+gradle :UI-Plugin:RmlUi-libRocket:bundleDesktop
 ```
 
 原生输出在 `RmlUi/build/native/`。桌面插件分发包包含对应平台的 JNI 库，加载器按 JVM 架构从 `META-INF/natives/<平台>/` 解包加载。平台目录为 `win-x86`、`win-x64`、`linux-x64`、`linux-arm`、`linux-arm64`、`macos-x64` 和 `macos-arm64`。`rw.rmlui.library` 可指定显式绝对路径。Android 由插件 APK 携带 ABI 库，并通过平台库搜索路径加载。

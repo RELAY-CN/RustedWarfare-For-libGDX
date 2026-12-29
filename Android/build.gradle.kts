@@ -23,7 +23,7 @@ repositories {
 dependencies {
     backendPatchTools("org.ow2.asm:asm-tree:9.9.1")
     implementation(project(":Core"))
-    gameTools(BuildDependencies.framework(project, "API-Mobile-Hook"))
+    gameTools(BuildDependencies.framework("API-Mobile-Hook"))
     androidBackend("com.badlogicgames.gdx:gdx-backend-android:$gdxVersion") {
         exclude(group = "com.badlogicgames.gdx", module = "gdx")
         exclude(group = "org.jetbrains.kotlin")

@@ -12,14 +12,14 @@ val original = providers.gradleProperty("originalDir")
 val gameTools by configurations.creating
 dependencies {
     implementation(project(":Core"))
-    implementation(BuildDependencies.framework(project, "API-Desktop-Hook"))
+    implementation(BuildDependencies.framework("API-Desktop-Hook"))
     implementation("com.badlogicgames.gdx:gdx-backend-lwjgl3:$gdxVersion")
     runtimeOnly("com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-desktop")
     runtimeOnly("com.badlogicgames.gdx:gdx-freetype-platform:$gdxVersion:natives-desktop")
     compileOnly(files(original.map { File(it, "game-lib.jar") }))
     compileOnly(files(original.map { File(it, "libs/android.jar") }))
     compileOnly(files(original.map { File(it, "libs/android-platform-lib.jar") }))
-    gameTools(BuildDependencies.framework(project, "API-Desktop-Tools"))
+    gameTools(BuildDependencies.framework("API-Desktop-Tools"))
 }
 
 val mainSource = sourceSets.main.get()

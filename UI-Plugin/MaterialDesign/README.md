@@ -20,10 +20,10 @@ Android 12 及以上默认使用系统壁纸色。安装 Material 插件应用�
 
 ## 构建与安装
 
-按构建指南发布本地依赖后，从仓库根目录执行。
+从仓库根目录执行。
 
 ```shell
-gradle :UI-Plugin:MaterialDesign:bundleDesktop -PframeworkLocal
+gradle :UI-Plugin:MaterialDesign:bundleDesktop
 ```
 
 桌面产物为 `UI-Plugin/MaterialDesign/build/libs/MaterialDesign.jar`。通过宿主启动页导入，或放入游戏 JAR 同级 `plugins/`，再以 `-Drw.ui=material` 选择。
@@ -31,9 +31,9 @@ gradle :UI-Plugin:MaterialDesign:bundleDesktop -PframeworkLocal
 Android 需要 SDK Platform 35 与 Build Tools 35.0.0。
 
 ```shell
-gradle :UI-Plugin:MaterialDesign:alignApk -PframeworkLocal "-PandroidSdk=/opt/android-sdk"
+gradle :UI-Plugin:MaterialDesign:alignApk "-PandroidSdk=/opt/android-sdk"
 ```
 
 待签名 APK 位于 `UI-Plugin/MaterialDesign/build/outputs/MaterialDesign-unsigned.apk`。配置签名后改用 `:UI-Plugin:MaterialDesign:bundleRelease`，生成同目录的 `MaterialDesign.apk`。签名与导入要求见[插件总览](../README.md#打包与安装)。
 
-模块提供 `uiBoundaryCheck`，已挂到 `check`。可在仓库根目录运行 `gradle :UI-Plugin:MaterialDesign:check -PframeworkLocal` 检查界面边界。
+模块提供 `uiBoundaryCheck`，已挂到 `check`。可在仓库根目录运行 `gradle :UI-Plugin:MaterialDesign:check` 检查界面边界。
