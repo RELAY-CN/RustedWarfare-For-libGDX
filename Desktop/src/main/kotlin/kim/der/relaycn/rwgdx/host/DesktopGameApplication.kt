@@ -41,6 +41,8 @@ class DesktopGameApplication(
     private lateinit var pluginLoader: DesktopPluginLoader
     private lateinit var plugins: GdxPlugins
     private val capture = GdxFrameCapture()
+    private val videoBuffers by lazy { com.corrodinggames.rts.game.b.c() }
+
     private lateinit var gameInput: InputProcessor
     private var textInput: DesktopTextInput? = null
     @Volatile private var disposed = false
@@ -203,6 +205,13 @@ class DesktopGameApplication(
         if (::client.isInitialized) post(Runnable { client.emit(event) })
         else Gdx.app.log("RustedWarfare", event.toString())
     }
+    /** 在 GL 线程创建全地图 H.264 导出器，码率上限单位为 kbps。 */
+    fun mapVideo(fps: Double, bitrateKbps: Int): DesktopMapVideo {
+        check(!disposed && !engine.bX.B && engine.bG && engine.aq)
+        return DesktopMapVideo(engine as com.corrodinggames.rts.game.i, renderer, videoBuffers,
+            { ui.render(0f) }, fps, bitrateKbps)
+    }
+
     /** 按界面需要推进背景地图，刷新客户端后绘制界面，离开对局操作状态时释放游戏输入。 */
     override fun render() {
         if (disposed) return
