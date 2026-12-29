@@ -79,7 +79,31 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  macos-cache:
+    runs-on: ubuntu-24.04
+    outputs:
+      key: ${{ steps.native.outputs.key }}
+      intel: ${{ steps.intel.outputs.cache-hit }}
+      arm: ${{ steps.arm.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: native
+        run: echo "key=rmlui-macos15-temurin25-${{ hashFiles('RmlUi/Native/**', 'RmlUi/src/**', 'RmlUi/build.gradle.kts', 'UI-Plugin/RmlUi-libRocket/build.gradle.kts', 'scripts/RmlNativeSmoke.java', '.github/workflows/libgdx.yml') }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: intel
+        with:
+          key: ${{ steps.native.outputs.key }}-macos-x64
+          path: META-INF/natives/macos-x64/librw_rmlui.dylib
+          lookup-only: true
+      - uses: actions/cache/restore@v4
+        id: arm
+        with:
+          key: ${{ steps.native.outputs.key }}-macos-arm64
+          path: META-INF/natives/macos-arm64/librw_rmlui.dylib
+          lookup-only: true
+
   rmlui-desktop:
+    needs: macos-cache
     strategy:
       fail-fast: false
       matrix:
@@ -99,10 +123,10 @@ jobs:
           - os: ubuntu-24.04-arm
             target: linux-arm64
             arch: arm64
-          - os: macos-15-intel
+          - os: ${{ needs.macos-cache.outputs.intel == 'true' && 'ubuntu-24.04' || 'macos-15-intel' }}
             target: macos-x64
             arch: x64
-          - os: macos-15
+          - os: ${{ needs.macos-cache.outputs.arm == 'true' && 'ubuntu-24.04' || 'macos-15' }}
             target: macos-arm64
             arch: arm64
     runs-on: ${{ matrix.os }}
@@ -133,6 +157,14 @@ jobs:
         if: matrix.target == 'linux-arm'
         with:
           platforms: arm
+      # 只复用通过对应架构 JVM 验证的动态库，插件代码始终从当前提交构建。
+      - uses: actions/cache/restore@v4
+        id: dylib
+        if: runner.os == 'Linux' && startsWith(matrix.target, 'macos-')
+        with:
+          key: ${{ needs.macos-cache.outputs.key }}-${{ matrix.target }}
+          path: META-INF/natives/${{ matrix.target }}/librw_rmlui.dylib
+          fail-on-cache-miss: true
       - name: Build and check bundled JNI
         shell: bash
         env:
@@ -141,6 +173,15 @@ jobs:
           JAVA32: ${{ steps.java32.outputs.path }}
         run: |
           args=("-PoriginalDir=$GITHUB_WORKSPACE/Desktop-LwJGL3/libs/1.15" "-PrmluiArchitecture=$ARCH")
+          if [[ "$TARGET" == macos-* && "$RUNNER_OS" == Linux ]]; then
+            test "${{ steps.dylib.outputs.cache-hit }}" = true
+            gradle :UI-Plugin:RmlUi-libRocket:jar "${args[@]}" --stacktrace
+            output="UI-Plugin/RmlUi-libRocket/build/desktop/RmlUi-libRocket_$TARGET.jar"
+            mkdir -p "$(dirname "$output")"
+            cp UI-Plugin/RmlUi-libRocket/build/libs/RmlUi-libRocket.jar "$output"
+            jar uf "$output" "META-INF/natives/$TARGET/librw_rmlui.dylib"
+            exit 0
+          fi
           task=:UI-Plugin:RmlUi-libRocket:verifyDesktopNative
           if [ "$TARGET" = win-x86 ]; then
             args+=("-PnativeSmokeJavaHome=$JAVA32" "-PnativeJdkHome=$JAVA32")
@@ -156,6 +197,16 @@ jobs:
             docker run --rm --platform linux/arm/v7 -v "$PWD:/work" -w /work \
               arm32v7/eclipse-temurin:17 java -Drw.smoke.font=/work/build/smoke-font.ttf -cp "${classpath%:}" scripts/RmlNativeSmoke.java
           fi
+      - name: Extract verified macOS library
+        if: runner.os == 'macOS'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: jar xf "UI-Plugin/RmlUi-libRocket/build/desktop/RmlUi-libRocket_$TARGET.jar" "META-INF/natives/$TARGET/librw_rmlui.dylib"
+      - uses: actions/cache/save@v4
+        if: runner.os == 'macOS'
+        with:
+          key: ${{ needs.macos-cache.outputs.key }}-${{ matrix.target }}
+          path: META-INF/natives/${{ matrix.target }}/librw_rmlui.dylib
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: _stage-rmlui-${{ matrix.target }}
