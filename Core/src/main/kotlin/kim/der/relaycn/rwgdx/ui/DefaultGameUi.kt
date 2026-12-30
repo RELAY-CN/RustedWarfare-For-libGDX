@@ -535,7 +535,8 @@ class DefaultGameUi(
                     server.unavailableReason?.let { label(it) }
                     button(if (server.passwordRequired) "输入密码并加入" else "加入 ${server.title}", !pending && server.unavailableReason == null) {
                         address = server.address
-                        open(Page.JOIN)
+                        if (server.passwordRequired || playerName.isBlank()) open(Page.JOIN)
+                        else submit(GameCommand.JoinServer(address, playerName.trim()))
                     }
                 }
             }

@@ -285,7 +285,9 @@ internal class OriginalMultiplayer(
                 val server = servers.getOrNull((args.single() as Double).toInt()) ?: return
                 if (server.unavailableReason != null) return
                 address = server.address
-                directJoin()
+                val name = value("username").trim()
+                if (server.passwordRequired || name.isBlank()) directJoin()
+                else submit(GameCommand.JoinServer(address, name))
             }
             "directJoinPopup" -> directJoin()
             "joinServer" -> join(args.single() as String)

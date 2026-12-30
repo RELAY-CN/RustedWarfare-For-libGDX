@@ -349,7 +349,11 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             val label = "${server.title}　${server.players}/${server.maxPlayers}　${server.mapTitle}　${server.version}" +
                 if (server.passwordRequired) "　需密码" else ""
             if (server.unavailableReason != null) append(note("$label　${server.unavailableReason}"))
-            else append(button(label, "row") { address = server.address; editConnection(Form.JOIN) })
+            else append(button(label, "row") {
+                address = server.address
+                if (server.passwordRequired || player.isBlank()) editConnection(Form.JOIN)
+                else submit(GameCommand.JoinServer(address, player))
+            })
         }
     }
 

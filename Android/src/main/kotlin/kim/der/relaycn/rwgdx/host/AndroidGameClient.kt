@@ -82,7 +82,7 @@ class AndroidGameClient(
             synchronized(MasterServer.f) {
                 net.bj?.let { error(it) }
                 entries().filter { it.e == null && (it.a || it.p > previous) }.map { row ->
-                    ServerDirectory.server(row.b, row.n, if (row.a) row.d else row.c, row.g, !row.a && row.A != 0,
+                    directory.server(row.b, row.n, if (row.a) row.d else row.c, row.g, if (row.a) 0 else row.A,
                         row.q?.let { LevelSelectActivity.convertLevelFileNameForDisplay(it) }, row.v, row.w, row.m, row.k)
                 }
             }
@@ -327,15 +327,25 @@ class AndroidGameClient(
         val net = engine.bU
         check(!net.C && joinCompletion == null) { "已有连接或房间" }
         require(command.address.isNotBlank() && command.playerName.isNotBlank()) { "服务器地址和玩家名称不能为空" }
-        // 原版目录服务的 get| 地址会唤起旧密码 Activity；此宿主提供直接地址入房。
-        require(!command.address.trim().startsWith("get|")) { "请输入服务器的直接地址" }
+        val address = command.address.trim()
+        val lookup = directory.lookup(address)
         net.b("starting new"); net.y = command.playerName.trim(); net.n = command.password
         val token = synchronized(connectionLock) { ++generation }
         joinCompletion = completion; handshakeStarted = false
         joinDeadline = System.nanoTime() + JOIN_TIMEOUT_NANOS
+        val deadline = joinDeadline
         Thread({
             try {
-                val socket = ae.b(command.address.trim(), false)
+                val endpoint = lookup?.resolve(deadline) { complete ->
+                    MasterServer.a(object : com.corrodinggames.rts.gameFramework.j.x() {
+                        override fun a(address: String) = complete(Result.success(address))
+                        override fun a(reason: String?, type: Int, failure: Exception?) {
+                            complete(Result.failure(IllegalStateException(reason ?: "查询房间地址失败", failure)))
+                        }
+                    }, lookup.id, lookup.queryId, command.password)
+                } ?: address
+                if (synchronized(connectionLock) { closed || token != generation }) return@Thread
+                val socket = ae.b(endpoint, false)
                 val accepted = synchronized(connectionLock) {
                     if (closed || token != generation) false
                     else { pendingSocket = socket; true }

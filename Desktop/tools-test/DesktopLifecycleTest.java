@@ -140,7 +140,10 @@ public final class DesktopLifecycleTest {
         var snapshots = new ArrayList<GameContentSnapshot>();
         var base = new GameContentSnapshot();
         var host = (UiHost) get(fixture.client, "host");
-        var server = ServerDirectory.Companion.server("s", "Room", "127.0.0.1", 5123, false, "Map", 1, 4, true, "1.15");
+        var server = directory.server("s", "Room", "127.0.0.1", 5123, 123, "Map", 1, 4, true, "1.15");
+        check("127.0.0.1:5123".equals(server.getAddress()), "公开房间地址应可直接连接");
+        var hidden = directory.server("hidden", "Room", null, 5123, 456, "Map", 1, 4, true, "1.15");
+        check(directory.lookup(hidden.getAddress()).getQueryId() == 456, "未公开地址的房间应保留原版查询编号");
         Runnable start = () -> directory.refresh(host, () -> {
             snapshots.add(directory.content(base));
             return Unit.INSTANCE;
@@ -149,6 +152,12 @@ public final class DesktopLifecycleTest {
         var capability = GameContentCapability.SERVER_DIRECTORY;
         start.run();
         check(snapshots.getLast().getLoading().contains(capability), "请求未发布加载状态");
+        try {
+            directory.lookup(hidden.getAddress());
+            throw new AssertionError("刷新后仍能使用过期的房间编号");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("刷新"), "失效房间应提示刷新");
+        }
         start.run();
         check(callbacks.size() == 1 && results.removeFirst() instanceof GameContentResult.Rejected, "重复请求未拒绝");
         callbacks.getFirst().run();
@@ -169,7 +178,7 @@ public final class DesktopLifecycleTest {
         callbacks.getLast().run();
         fixture.drain();
         check(results.size() == 3 && results.getLast() instanceof GameContentResult.Rejected, "关闭后仍然回调");
-        check(ServerDirectory.Companion.server("s", "Room", "get|x", 5123, false, "", 0, 0, false, "").getUnavailableReason() != null,
+        check(directory.server("s", "Room", "get|x", 5123, 0, "", 0, 0, false, "").getUnavailableReason() != null,
             "目录中的非直接地址不应进入加入流程");
         directory.refresh(host, () -> {
             if (directory.content(base).getLoading().contains(capability)) throw new IllegalStateException("刷新通知失败");

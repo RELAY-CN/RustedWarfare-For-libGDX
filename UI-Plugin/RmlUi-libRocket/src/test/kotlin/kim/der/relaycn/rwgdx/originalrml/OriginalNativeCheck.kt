@@ -2,6 +2,7 @@ package kim.der.relaycn.rwgdx.originalrml
 
 import com.badlogic.gdx.Input
 import kim.der.relaycn.rwframework.ui.*
+import kim.der.relaycn.rwgdx.host.ServerDirectory
 import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.rmlui.RmlCallbacks
@@ -26,7 +27,18 @@ object OriginalNativeCheck {
         var sandboxDefaults = SkirmishOptions()
         var directory = false
         var refreshResult: ((GameContentResult) -> Unit)? = null
-        val server = GameContentSnapshot.Server("local", "<b>测试</b>", "localhost:5123", "Big Island & 海岛", 1, 4, true, "1.15")
+        val listing = ServerDirectory()
+        val server = listing.server("local", "<b>测试</b>", "localhost", 5123, 123, "Big Island & 海岛", 1, 4, true, "1.15")
+        check(server.address == "localhost:5123" && listing.lookup(server.address) == null)
+        val invalid = listing.server("bad", null, "0.0.0.0", 5123, 0, null, 0, 0, false, null)
+        check(invalid.unavailableReason != null)
+        val hidden = listing.server("hidden", null, "0.0.0.0", 5123, 234, null, 0, 4, false, null)
+        val lookup = checkNotNull(listing.lookup(hidden.address))
+        check(lookup.id == "hidden" && lookup.queryId == 234)
+        val deadline = System.nanoTime() + 1_000_000_000L
+        check(lookup.resolve(deadline) { it(Result.success("127.0.0.1:5123")) } == "127.0.0.1:5123")
+        check(runCatching { lookup.resolve(deadline) { it(Result.success("get|bad:5123")) } }.isFailure)
+        check(runCatching { listing.lookup("get|bad") }.isFailure)
         val commands = mutableListOf<GameCommand>()
         val requests = mutableListOf<GameContentRequest>()
         val uiSetting = GameSetting("rwgdx.host.ui", "UI 框架", "rmlui", SettingKind.CHOICE, listOf("material", "rmlui"))
@@ -49,7 +61,7 @@ object OriginalNativeCheck {
                     GameContentCapability.KEY_BINDINGS, GameContentCapability.CHANGE_KEY_BINDINGS) +
                     if (directory) setOf(GameContentCapability.SERVER_DIRECTORY) else emptySet(),
                 sandboxDefaults = sandboxDefaults,
-                servers = if (directory) listOf(server, server.copy(id = "relay", unavailableReason = "需要中转")) else emptyList(),
+                servers = if (directory) listOf(server, invalid, hidden) else emptyList(),
                 keyBindings = listOf(GameContentSnapshot.KeyBinding("up", "Move & pan", listOf(GameContentSnapshot.KeyStroke("W"), null))),
                 scenarios = maps.map { GameContentSnapshot.Scenario(it.name, it.nameWithoutExtension,
                     GameContentSnapshot.ScenarioKind.CAMPAIGN, "maps/normal/${it.name}") } +
@@ -252,6 +264,8 @@ object OriginalNativeCheck {
             val rows = checkNotNull(dom.getInnerRml("serverListData"))
             check("mp.server(0)" in rows && "mp.server(1)" !in rows && "<b>" !in rows && "1/4" in rows) { rows }
             dom.setAttribute("username", "value", " Desktop ")
+            interpreter.execute("mp.server(2)")
+            check(commands.last() == GameCommand.JoinServer(hidden.address, "Desktop"))
             interpreter.execute("mp.server(0)")
             check(server.address == dom.getAttribute("joinAddress", "value"))
             dom.setAttribute("joinPassword", "value", "discard")

@@ -57,7 +57,7 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
             synchronized(MasterServer.f) {
                 net.bh?.let { error(it) }
                 entries().filter { it.e == null && (it.a || it.p > previous) }.map { row ->
-                    ServerDirectory.server(row.b, row.n, if (row.a) row.d else row.c, row.g, !row.a && row.A != 0,
+                    directory.server(row.b, row.n, if (row.a) row.d else row.c, row.g, if (row.a) 0 else row.A,
                         row.q?.let { com.corrodinggames.rts.appFramework.i.e(it) }, row.v, row.w, row.m, row.k)
                 }
             }
@@ -357,15 +357,25 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
     private fun join(command: GameCommand.JoinServer, completion: (CommandResult) -> Unit) {
         check(joinCompletion == null && !engine.bX.B) { "已有连接或房间" }
         require(command.address.isNotBlank() && command.playerName.isNotBlank())
-        // 目录服务地址会调用原版密码 UI 并等待；当前宿主只提供直接地址入房。
-        require(!command.address.trim().startsWith("get|")) { "请输入服务器的直接地址" }
+        val address = command.address.trim()
+        val lookup = directory.lookup(address)
         val net = engine.bX
         net.b("starting new"); net.y = command.playerName.trim(); net.n = command.password
         joinCompletion = completion; joinDeadline = System.nanoTime() + 30_000_000_000L
         val generation = synchronized(connectionLock) { activeSocket = null; ++joinGeneration }
+        val deadline = joinDeadline
         Thread({
             try {
-                val socket = ad.b(command.address.trim(), false)
+                val endpoint = lookup?.resolve(deadline) { complete ->
+                    MasterServer.a(object : com.corrodinggames.rts.gameFramework.j.w() {
+                        override fun a(address: String) = complete(Result.success(address))
+                        override fun a(reason: String?, type: com.corrodinggames.rts.gameFramework.j.x?, failure: Exception?) {
+                            complete(Result.failure(IllegalStateException(reason ?: "查询房间地址失败", failure)))
+                        }
+                    }, lookup.id, lookup.queryId, command.password)
+                } ?: address
+                if (synchronized(connectionLock) { closed || generation != joinGeneration }) return@Thread
+                val socket = ad.b(endpoint, false)
                 val accepted = synchronized(connectionLock) {
                     if (closed || generation != joinGeneration) false
                     else { pendingSocket = socket; true }
