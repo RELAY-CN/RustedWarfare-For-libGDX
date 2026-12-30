@@ -1,3 +1,14 @@
+/* 1.15 APK 的 npTc 拉伸区域。黑色和橙色的横向切点相差一个像素。 */
+@spritesheet button-normal {
+    src: drawable/btn_black.png;
+    black-button: 0px 0px 86px 45px;
+    black-center: 44px 22px 1px 1px;
+}
+@spritesheet button-pressed {
+    src: drawable/btn_orange.png;
+    orange-button: 0px 0px 86px 45px;
+    orange-center: 43px 22px 1px 1px;
+}
 body {
     width: 100%; height: 100%;
     font-family: Droid Sans Fallback; font-size: 16dp;
@@ -11,12 +22,13 @@ scrollbarvertical sliderbar { background-color: #ffffff88; border-radius: 2dp; m
 .version { position: absolute; top: 3dp; right: 6dp; font-size: 14dp; color: #fffc; }
 .logo { width: 362dp; max-width: 88vw; display: block; margin: 5vh auto 9dp auto; }
 .button {
-    display: inline-block; min-width: 84dp; padding: 0 18dp; margin: 3dp 4dp;
+    display: inline-block; min-width: 86dp; padding: 0 20dp; margin: 3dp 4dp;
     box-sizing: border-box; line-height: 48dp; font-weight: bold;
-    decorator: image(drawable/btn_black.png);
+    font-effect: shadow(0 -1px black);
+    decorator: ninepatch(black-button, black-center);
 }
-.button:active { decorator: image(drawable/btn_orange.png); }
-.primary { line-height: 56dp; min-width: 120dp; }
+.button:active { decorator: ninepatch(orange-button, orange-center); }
+.primary { line-height: 56dp; }
 .secondary { margin-top: 8dp; }
 .heading { height: 52dp; line-height: 52dp; font-size: 32dp; }
 .back { position: absolute; left: 0; top: 0; width: 48dp; height: 48dp; }
@@ -51,6 +63,14 @@ scrollbarvertical sliderbar { background-color: #ffffff88; border-radius: 2dp; m
 .check { display: inline-block; width: 18dp; height: 18dp; border: 2dp #ddd; vertical-align: middle; margin-right: 8dp; }
 .on { background-color: #89ded5; border-color: #89ded5; color: #123; text-align: center; line-height: 17dp; font-effect: none; }
 .value { color: #9cf8ec; }
+#settingsChoices { position: absolute; left: 0; top: 0; width: 100%; }
+.shade { height: 100vh; background-color: #0009; }
+.picker { width: 86%; max-width: 420dp; max-height: 84vh; margin: 8vh auto; background-color: #303030; text-align: left; }
+.pickerTitle { padding: 0 18dp; color: #9cf8ec; line-height: 48dp; border-bottom: 2dp #80cbc4; }
+.pick { padding: 0 18dp; line-height: 48dp; border-bottom: 1dp #555; }
+.selected { color: #9cf8ec; background-color: #405453; }
+.cancel { text-align: right; color: #9cf8ec; }
+.pick:active { background-color: #b86519; }
 .range { display: block; width: 88%; max-width: 540dp; height: 34dp; }
 .range slidertrack { height: 4dp; margin-top: 14dp; background-color: #fff5; }
 .range sliderprogress { height: 4dp; background-color: #80cbc4; }

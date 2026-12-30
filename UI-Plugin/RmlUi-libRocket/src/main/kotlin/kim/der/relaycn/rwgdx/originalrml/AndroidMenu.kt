@@ -56,7 +56,9 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
     private var leaving = false
     private val changes = mutableMapOf<String, String>()
     private var saving = false
+    private var choiceStart: Int? = null
     private var down: UiInput.PointerDown? = null
+    private var pressed = false
     private var scrolling = false
     private var sliding = false
     private var lastY = 0
@@ -69,6 +71,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
     fun bind(handle: Long) {
         // 旧系统输入框不能改写重建后的页面，保存命令仍按原页面交付结果。
         inputGeneration++
+        pressed = false
         native = handle
         pending.clear()
         down = null
@@ -94,7 +97,6 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             leaving = false
             saving = false
             changes.clear()
-            down = null
         }
         // 存档等目录由 GameContent 单独发布，游戏快照可以保持不变。
         if (state != next || page == SAVES || page == REPLAYS || page == MODS || page == MULTIPLAYER) dirty = true
@@ -126,9 +128,10 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
         // 原生回调栈返回后再修改 DOM，切页时丢弃上页残留的触摸和动作。
         while (pending.isNotEmpty() && !dirty) pending.removeFirst().invoke()
         if (!dirty) return
+        cancelTouch()
         pending.clear()
+        choiceStart = null
         actions.clear()
-        down = null
         RmlNative.setInnerRml(native, "page", layout())
         RmlNative.setInnerRml(native, "message", if (message.isEmpty()) "" else
             """<div class="message" onclick="${action { show("") }}">${escapeRml(message)}</div>""")
@@ -153,6 +156,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
     private fun back() {
         when {
             saving -> return
+            choiceStart != null -> closeChoices()
             message.isNotEmpty() -> show("")
             help > 0 -> { help = 0; dirty = true }
             state.phase == GamePhase.CONNECTING -> submit(GameCommand.CancelJoin)
@@ -284,6 +288,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             append("</div></div>")
         }
         append("""<div class="back" onclick="${action(::back)}"><img src="drawable/back_circle.png"/></div>""")
+        if (page == SETTINGS) append("""<div id="settingsChoices"/>""")
     }
 
     private fun StringBuilder.appendMaps() {
@@ -523,7 +528,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
                             field.kind == SettingKind.BOOLEAN -> updateValue((!current.toBooleanStrict()).toString())
                             field.id == "aiDifficulty" -> updateValue(nextDifficulty(current.toInt()).toString())
                             field.kind == SettingKind.CHOICE && field.choices.isEmpty() -> show("当前设置没有可用选项")
-                            field.kind == SettingKind.CHOICE -> updateValue(field.choices[(field.choices.indexOf(current) + 1) % field.choices.size])
+                            field.kind == SettingKind.CHOICE -> openChoices(field, current, ::updateValue)
                             else -> prompt(field.title, current) { change(field, it); dirty = true }
                         }
                     }
@@ -532,6 +537,32 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             }
         }
         append("</div>")
+    }
+
+    private fun openChoices(field: GameSetting, current: String, updateValue: (String) -> Unit) {
+        // 只替换选择层，保留设置列表的滚动位置和未保存的修改。
+        choiceStart = actions.size
+        val options = buildString {
+            append("""<div class="shade"><div class="picker scroll">""")
+            append("""<div class="pickerTitle">${escapeRml(field.title)}</div>""")
+            field.choices.forEach { choice ->
+                val selected = if (choice == current) " selected" else ""
+                append(button(choice, "pick$selected") {
+                    updateValue(choice)
+                    closeChoices()
+                })
+            }
+            append(button("取消", "pick cancel", ::closeChoices))
+            append("</div></div>")
+        }
+        RmlNative.setInnerRml(native, "settingsChoices", options)
+    }
+
+    private fun closeChoices() {
+        val start = choiceStart ?: return
+        RmlNative.setInnerRml(native, "settingsChoices", "")
+        actions.subList(start, actions.size).clear()
+        choiceStart = null
     }
 
     private fun settingValue(field: GameSetting, value: String, label: String): String {
@@ -544,7 +575,8 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             "masterVolume", "gameVolume", "musicVolume", "scrollSpeed" -> "${(value.toFloat() * 100).roundToInt()}%"
             else -> value
         }
-        return """$label　<span class="value">${escapeRml(display)}</span>"""
+        val indicator = if (field.kind == SettingKind.CHOICE) " ▼" else ""
+        return """$label　<span class="value">${escapeRml(display)}$indicator</span>"""
     }
 
     fun input(event: UiInput): Boolean {
@@ -557,26 +589,45 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
         when {
             backKey -> back()
             event is UiInput.PointerDown && event.pointer == 0 -> {
+                cancelTouch()
                 down = event
                 lastY = event.y
                 scrolling = false
                 sliding = false
                 RmlNative.pointerMove(native, event.x, event.y)
+                // 设置页的滑条在按下时立即改值，等手势确定后再交给它。
+                if (page != SETTINGS) press()
             }
             event is UiInput.PointerDrag && event.pointer == 0 -> drag(event)
             event is UiInput.PointerUp && event.pointer == 0 -> {
                 if (down == null) return true
-                down = null
-                if (!scrolling) {
-                    if (!sliding) RmlNative.pointerButton(native, 0, true)
+                if (event.x < 0 || event.y < 0) cancelTouch()
+                else if (!scrolling) {
+                    if (!pressed) press()
                     RmlNative.pointerMove(native, event.x, event.y)
                     RmlNative.pointerButton(native, 0, false)
+                    pressed = false
                 }
+                down = null
             }
             event is UiInput.Scroll -> RmlNative.scroll(native, event.x, event.y)
         }
         update()
         return true
+    }
+
+    private fun press() {
+        RmlNative.pointerButton(native, 0, true)
+        pressed = true
+    }
+
+    private fun cancelTouch() {
+        down = null
+        if (!pressed) return
+        // 在文档外释放，阻止取消和滚动被解释为一次点击。
+        RmlNative.pointerMove(native, -1, -1)
+        RmlNative.pointerButton(native, 0, false)
+        pressed = false
     }
 
     private fun drag(event: UiInput.PointerDrag) {
@@ -585,10 +636,14 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
         val dy = abs(event.y - start.y)
         if (!sliding && !scrolling) {
             if (maxOf(dx, dy) < 8 * host.density) return
-            // 等手势方向确定后才发送按下，避免竖滚时误改滑条或选择地图。
-            sliding = page == SETTINGS && dx > dy
+            sliding = page == SETTINGS && choiceStart == null && dx > dy
             scrolling = !sliding
-            if (sliding) RmlNative.pointerButton(native, 0, true)
+            if (sliding) press()
+            else if (pressed) {
+                cancelTouch()
+                down = start
+                RmlNative.pointerMove(native, start.x, start.y)
+            }
         }
         if (sliding) RmlNative.pointerMove(native, event.x, event.y)
         else {

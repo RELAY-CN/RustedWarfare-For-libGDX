@@ -348,7 +348,9 @@ object OriginalNativeCheck {
             override fun content() = client.content().copy(sandboxDefaults = SkirmishOptions(3, 1))
             override fun snapshot() = client.snapshot().copy(maps = gameMaps + GameMap(sandbox, "Big Island") +
                 GameMap("maps/menu_background/test.tmx", "背景不能选中"),
-                settings = client.snapshot().settings + GameSetting("musicVolume", "音量", "0.5", SettingKind.NUMBER))
+                settings = client.snapshot().settings.map {
+                    if (it.id == uiSetting.id) it.copy(value = "ai-agent", choices = listOf("ai-agent", "rmlui", "material")) else it
+                } + GameSetting("musicVolume", "音量", "0.5", SettingKind.NUMBER))
             override fun submit(command: GameCommand, completion: (CommandResult) -> Unit) {
                 commands += command
                 completion(if (rejectSettings && command is GameCommand.ApplySettings)
@@ -382,6 +384,12 @@ object OriginalNativeCheck {
             override fun renderGeometry(handle: Long, x: Float, y: Float, texture: Long) {
                 callbacks.renderGeometry(handle, x, y, texture)
                 val path = images[texture] ?: return
+                if (path.endsWith("btn_black.png") || path.endsWith("btn_orange.png")) {
+                    val points = geometry.getValue(handle).asList().chunked(8)
+                    check(points.map { it[6] }.distinct().size == 4 && points.map { it[7] }.distinct().size == 4) {
+                        "手机按钮未按原图的九宫格拉伸"
+                    }
+                }
                 if (path.endsWith("_map.png")) thumbnailY[path] = y + geometry.getValue(handle)[1]
             }
         }
@@ -407,6 +415,17 @@ object OriginalNativeCheck {
             menu.bind(handle)
             draw()
             check(drawn.any { it.endsWith("title.png") })
+            check(drawn.any { it.endsWith("btn_black.png") })
+            drawn.clear()
+            menu.input(UiInput.PointerDown(400, 190, 0, 0))
+            draw()
+            check(drawn.any { it.endsWith("btn_orange.png") } && menu.page == GamePage.MAIN_MENU)
+            drawn.clear()
+            menu.input(UiInput.PointerUp(-1, -1, 0, 0))
+            draw()
+            check(drawn.none { it.endsWith("btn_orange.png") } && menu.page == GamePage.MAIN_MENU)
+            drag(400, 190, 400, 205)
+            check(menu.page == GamePage.MAIN_MENU)
             tap(400, 190)
             check(menu.page == GamePage.SINGLE_PLAYER) { menu.page }
             tap(400, 145)
@@ -455,7 +474,18 @@ object OriginalNativeCheck {
             check(menu.page == GamePage.SETTINGS) { menu.page }
             drag(294, 325, 294, 130)
             tap(300, 212)
-            check("material" in dom.getInnerRml("page").orEmpty())
+            val choices = dom.getInnerRml("settingsChoices").orEmpty()
+            check(listOf("ai-agent", "rmlui", "material").all { it in choices }) { choices }
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
+            draw()
+            check(dom.getInnerRml("settingsChoices").isNullOrBlank() && commands.isEmpty())
+            tap(300, 212)
+            check("rmlui" in dom.getInnerRml("settingsChoices").orEmpty())
+            tap(400, 170)
+            check("rmlui" in dom.getInnerRml("page").orEmpty() && dom.getInnerRml("settingsChoices").isNullOrBlank()) { dom.getInnerRml("page").orEmpty() }
+            tap(300, 212)
+            tap(400, 220)
+            check("material" in dom.getInnerRml("page").orEmpty() && dom.getInnerRml("settingsChoices").isNullOrBlank()) { dom.getInnerRml("page").orEmpty() }
             tap(45, 112)
             rejectSettings = true
             menu.input(UiInput.KeyDown(Input.Keys.BACK))

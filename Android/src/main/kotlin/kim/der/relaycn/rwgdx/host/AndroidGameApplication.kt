@@ -106,7 +106,11 @@ class AndroidGameApplication(
                 else ui.input(UiInput.PointerUp(x,y,pointer,button))
                 return true
             }
-            override fun touchCancelled(x: Int, y: Int, pointer: Int, button: Int) = touchUp(x, y, pointer, button)
+            override fun touchCancelled(x: Int, y: Int, pointer: Int, button: Int): Boolean {
+                if (gameView.hasPointer(pointer)) gameView.clearTouches()
+                else ui.input(UiInput.PointerUp(-1, -1, pointer, button))
+                return true
+            }
         })
         resize(width,height)
     }
