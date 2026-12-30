@@ -49,38 +49,44 @@ internal class AgentUi(private val menus: GameUi) : GameUi by menus {
         val width = Gdx.graphics.width.toFloat()
         val height = Gdx.graphics.height.toFloat()
         val left = 64f
-        val right = width - maxOf(250f, width * 0.20f)
-        val center = right / 2f
-        val end = center - 105f
-        if (end - left < 165f) return
+        val right = width - minOf(width * .32f, maxOf(250f, width * .20f))
         val time = clock.format(Date())
         val zone = clock.timeZone.id
+        glyphs.setText(font, time)
+        val timeWidth = glyphs.width
+        glyphs.setText(font, zone)
+        val clockWidth = maxOf(timeWidth, glyphs.width) + 24f
+        // 先为时钟留位，空间不足时上下排列，避免整块时间或操作栏消失。
+        val stacked = right - left - clockWidth < 280f
+        val end = if (stacked) right else minOf(right - clockWidth - 8f, maxOf(left + 320f, right / 2f - 105f))
+        val clockLeft = if (stacked) left else right - clockWidth
+        val title = notice.title.substringBefore('\n')
+        val economy = notice.title.substringAfter('\n', "")
+        val infoHeight = if (economy.isEmpty()) 52f else 74f
+        val clockTop = if (stacked) height - infoHeight else height
         batch.projectionMatrix.setToOrtho2D(0f, 0f, width, height)
         batch.begin()
         try {
             batch.color = panel
-            batch.draw(pixel, left, height - 52f, end - left, 52f)
+            batch.draw(pixel, left, height - infoHeight, end - left, infoHeight)
+            batch.draw(pixel, clockLeft, clockTop - 52f, clockWidth, 52f)
             batch.color = accent
-            batch.draw(pixel, left, height - 52f, 3f, 52f)
+            batch.draw(pixel, left, height - infoHeight, 3f, infoHeight)
             batch.color = Color.WHITE
-            font.color = accent
-            font.draw(batch, notice.title, left + 12f, height - 7f)
-            glyphs.setText(font, notice.message, 0, notice.message.length, Color.WHITE,
-                end - left - 22f, Align.left, false, "…")
-            font.draw(batch, glyphs, left + 12f, height - 29f)
-            glyphs.setText(font, time)
-            val timeWidth = glyphs.width
-            glyphs.setText(font, zone)
-            val clockWidth = maxOf(timeWidth, glyphs.width) + 24f
-            if (right - clockWidth > width / 2f + 105f) {
-                batch.color = panel
-                batch.draw(pixel, right - clockWidth, height - 52f, clockWidth, 52f)
-                batch.color = Color.WHITE
-                font.color = Color.WHITE
-                font.draw(batch, time, right - clockWidth + 12f, height - 7f)
-                font.color = muted
-                font.draw(batch, zone, right - clockWidth + 12f, height - 29f)
+            val textWidth = (end - left - 22f).coerceAtLeast(1f)
+            glyphs.setText(font, title, 0, title.length, accent, textWidth, Align.left, false, "…")
+            font.draw(batch, glyphs, left + 12f, height - 7f)
+            if (economy.isNotEmpty()) {
+                glyphs.setText(font, economy, 0, economy.length, muted, textWidth, Align.left, false, "…")
+                font.draw(batch, glyphs, left + 12f, height - 51f)
             }
+            glyphs.setText(font, notice.message, 0, notice.message.length, Color.WHITE,
+                textWidth, Align.left, false, "…")
+            font.draw(batch, glyphs, left + 12f, height - 29f)
+            font.color = Color.WHITE
+            font.draw(batch, time, clockLeft + 12f, clockTop - 7f)
+            font.color = muted
+            font.draw(batch, zone, clockLeft + 12f, clockTop - 29f)
         } finally { batch.end() }
     }
 

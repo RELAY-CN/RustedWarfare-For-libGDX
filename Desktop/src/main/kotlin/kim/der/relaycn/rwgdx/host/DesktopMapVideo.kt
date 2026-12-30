@@ -15,6 +15,7 @@ class DesktopMapVideo internal constructor(
     private val renderer: DesktopGameRenderer,
     private val buffers: MapBuffers,
     private val overlay: () -> Unit,
+    private val unitSprites: Boolean,
     fps: Double,
     bitrateKbps: Int
 ) : AutoCloseable {
@@ -35,9 +36,11 @@ class DesktopMapVideo internal constructor(
         val y = game.cz
         val full = game.cS
         val fog = map.E
+        val icons = game.bQ.showUnitIcons
         val playerBuffers = GameMap.al
         try {
             // 只在世界绘制期间切换视野，隔离玩家地形缓存，防止观战画面进入下一次玩家观测。
+            if (unitSprites) game.bQ.showUnitIcons = false
             map.E = false
             GameMap.al = buffers
             game.cS = true
@@ -61,6 +64,7 @@ class DesktopMapVideo internal constructor(
             }
         } finally {
             GameMap.al = playerBuffers
+            game.bQ.showUnitIcons = icons
             map.E = fog
             game.cS = full
             game.cX = zoom

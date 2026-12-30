@@ -41,6 +41,7 @@ class DesktopGameApplication(
     private lateinit var pluginLoader: DesktopPluginLoader
     private lateinit var plugins: GdxPlugins
     private val capture = GdxFrameCapture()
+    private var fullMap = false
     private val videoBuffers by lazy { com.corrodinggames.rts.game.b.c() }
 
     private lateinit var gameInput: InputProcessor
@@ -142,6 +143,7 @@ class DesktopGameApplication(
         onLoading?.invoke("正在加载界面插件")
         pluginLoader = DesktopPluginLoader(DesktopPluginLoader.directory())
         val uiId = DesktopPluginPicker.initialUi()
+        fullMap = System.getProperty("rw.fullMap")?.toBooleanStrict() ?: (uiId == "ai-agent")
         plugins = GdxPlugins(client, this, object : UiAssets {
             override fun image(name: String): ByteArray {
                 require(name.matches(Regex("[a-z0-9_]+")))
@@ -209,7 +211,30 @@ class DesktopGameApplication(
     fun mapVideo(fps: Double, bitrateKbps: Int): DesktopMapVideo {
         check(!disposed && !engine.bX.B && engine.bG && engine.aq)
         return DesktopMapVideo(engine as com.corrodinggames.rts.game.i, renderer, videoBuffers,
-            { ui.render(0f) }, fps, bitrateKbps)
+            { ui.render(0f) }, fullMap, fps, bitrateKbps)
+    }
+
+    private fun renderGame(ticks: Float, millis: Int) {
+        if (!fullMap || engine.bH || engine.bL == null) {
+            engine.a(ticks, millis)
+            return
+        }
+        val game = engine as com.corrodinggames.rts.game.i
+        // 原版每帧从 cV、cY 重算缩放，按可操作区域居中，顶部给提示条留出空间。
+        val zoom = minOf(game.cG / game.bL.i(), (game.cm - 152f).coerceAtLeast(1f) / game.bL.j())
+        game.cV = zoom / game.cY
+        if (game.cX != zoom) {
+            game.cX = zoom
+            game.k()
+        }
+        game.a((game.bL.i() - game.cE) / 2, (game.bL.j() - game.cB) / 2)
+        val icons = game.bQ.showUnitIcons
+        try {
+            game.bQ.showUnitIcons = false
+            game.a(ticks, millis)
+        } finally {
+            game.bQ.showUnitIcons = icons
+        }
     }
 
     /** 按界面需要推进背景地图，刷新客户端后绘制界面，离开对局操作状态时释放游戏输入。 */
@@ -222,7 +247,7 @@ class DesktopGameApplication(
         try {
             // aY 禁止原引擎自建游戏线程，每一帧只推进一次。
             // 经典 UI 请求原版背景地图，其余 UI 不推进被完全遮住的背景。
-            if (engine.bG && (!engine.bH || ui.showsGameBackground)) engine.a(ticks, millis)
+            if (engine.bG && (!engine.bH || ui.showsGameBackground)) renderGame(ticks, millis)
             else { engine.bX.b(ticks); engine.bN.a(ticks) }
         } finally { renderer.endFrame() }
         client.refresh()
