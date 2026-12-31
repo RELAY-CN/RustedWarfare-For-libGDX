@@ -147,8 +147,10 @@ class DesktopGameApplication(
         engine.bQ.sendReports = false
         val menu = object : g() {
             override fun c(option: Int) = d(option)
-            override fun d(option: Int) = post(Runnable { selectMenuOption(option) })
-            override fun m() { client.submit(GameCommand.PauseGame) { } }
+            override fun d(option: Int) = post(Runnable {
+                if (option == 15 || option == 20) showMainMenu() else selectMenuOption(option)
+            })
+            override fun m() = showMainMenu()
         }
         view = DesktopGameView(menu)
         engine.a(null, view, true)
@@ -216,6 +218,11 @@ class DesktopGameApplication(
             22 -> { engine.cU = true; engine.bS.u = false }
             else -> message("当前引擎不支持菜单操作 $option")
         }
+    }
+
+    /** 原版桌面桥接的返回主菜单操作必须跳过局内确认弹窗。 */
+    private fun showMainMenu() {
+        client.submit(GameCommand.LeaveGame()) { }
     }
 
     private fun exportMap(name: String) {
