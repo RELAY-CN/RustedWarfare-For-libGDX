@@ -2,6 +2,7 @@ package kim.der.relaycn.rwgdx.originalrml
 
 import com.badlogic.gdx.Input
 import kim.der.relaycn.rwframework.ui.*
+import kim.der.relaycn.rwgdx.host.InGameMenu
 import kim.der.relaycn.rwgdx.host.ServerDirectory
 import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
 import kim.der.relaycn.rwgdx.plugin.UiAssets
@@ -13,6 +14,111 @@ import javax.imageio.ImageIO
 
 /** 用实际 JNI 的文档、表单和事件分发运行原版页面，不要求测试机具备 GL 窗口。 */
 object OriginalNativeCheck {
+    private fun verifyInGameMenu(host: UiHost) {
+        val commands = mutableListOf<GameCommand>()
+        val messages = mutableListOf<String>()
+        val exports = mutableListOf<String>()
+        val saves = mutableListOf<GameContentRequest>()
+        val posted = ArrayDeque<Runnable>()
+        var state = GameSnapshot(phase = GamePhase.PLAYING)
+        var canReturn = false
+        var reinvites = 0
+        lateinit var decide: (InGameMenu.Decision?) -> Unit
+        lateinit var input: (String?) -> Unit
+        val client = object : GameClient, GameContent {
+            override fun snapshot() = state
+            override fun subscribe(listener: GameListener) = Subscription {}
+            override fun submit(command: GameCommand, completion: (CommandResult) -> Unit) {
+                commands += command
+                completion(CommandResult.Success)
+            }
+            override fun content() = GameContentSnapshot()
+            override fun request(request: GameContentRequest, completion: (GameContentResult) -> Unit) {
+                saves += request
+                completion(if (saves.size == 1) GameContentResult.Success else GameContentResult.Rejected("同名存档已存在"))
+            }
+        }
+        val menuHost = object : UiHost by host {
+            override fun post(action: Runnable) { posted += action }
+            override fun requestTextInput(title: String, initialText: String, completed: (String?) -> Unit) {
+                input = completed
+            }
+        }
+        val menu = InGameMenu(client, menuHost, messages::add, { _, room, answer ->
+            canReturn = room
+            decide = answer
+        }, exports::add) { reinvites++ }
+        check(!menu.select(11))
+        check(menu.select(15) && !canReturn)
+        decide(null)
+        decide(InGameMenu.Decision.ACCEPT)
+        check(commands.isEmpty())
+        menu.select(15)
+        decide(InGameMenu.Decision.ACCEPT)
+        check(commands.single() == GameCommand.LeaveGame())
+        menu.select(12)
+        input(" 测试存档 ")
+        input("不应重复保存")
+        check(saves.single() == GameContentRequest.SaveGame("测试存档") && messages.isEmpty())
+        posted.removeFirst().run()
+        check(messages.single() == "游戏已保存")
+        menu.select(12)
+        input("测试存档")
+        posted.removeFirst().run()
+        check(messages.last() == "同名存档已存在")
+        menu.select(18)
+        input("../越界")
+        check(exports.isEmpty() && messages.last().contains("无效字符"))
+        menu.select(18)
+        input("新地图.tmx")
+        check(exports.single() == "新地图")
+        val room = RoomSnapshot(false, RoomOptions(), listOf(PlayerSnapshot(0, "玩家甲", 0, true, false)), false)
+        state = state.copy(room = room)
+        commands.clear()
+        menu.select(10)
+        check(!canReturn)
+        decide(InGameMenu.Decision.RETURN_TO_ROOM)
+        menu.select(21)
+        check(commands.isEmpty())
+        menu.select(14)
+        check("玩家甲" in messages.last())
+        menu.select(13)
+        input("全体")
+        menu.select(16)
+        input("队伍")
+        menu.select(19)
+        decide(InGameMenu.Decision.ACCEPT)
+        check(commands == listOf(GameCommand.SendChat("全体"), GameCommand.SendChat("队伍", true), GameCommand.SendChat("-surrender")))
+        state = state.copy(room = room.copy(localIsHost = true))
+        menu.select(10)
+        check(canReturn)
+        decide(InGameMenu.Decision.RETURN_TO_ROOM)
+        check(commands.last() == GameCommand.ReturnToRoom)
+        commands.clear()
+        menu.select(10)
+        menu.invalidate()
+        decide(InGameMenu.Decision.ACCEPT)
+        menu.select(13)
+        menu.invalidate()
+        input("上一局")
+        check(commands.isEmpty())
+        menu.select(2)
+        check(commands.single() == GameCommand.PauseGame)
+        menu.select(17)
+        check(reinvites == 1)
+        state = state.copy(phase = GamePhase.PAUSED, room = room)
+        menu.select(13)
+        check(commands.size == 1)
+        menu.select(21)
+        check(commands.size == 1 && messages.last() == "仅房主可结束联网对局")
+        state = state.copy(room = room.copy(localIsHost = true))
+        menu.select(21)
+        check(commands.last() == GameCommand.ReturnToRoom)
+        commands.clear()
+        menu.select(20)
+        check(commands.single() == GameCommand.LeaveGame())
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         val root = File(args.single())
         OriginalFontCheck.verify(root)
@@ -82,6 +188,7 @@ object OriginalNativeCheck {
             override fun requestExit() = error("意外退出")
             override fun requestTextInput(title: String, initialText: String, completed: (String?) -> Unit) = error(title)
         }
+        verifyInGameMenu(host)
         var handle = 0L
         val events = ArrayDeque<String>()
         val errors = mutableListOf<String>()
@@ -460,11 +567,13 @@ object OriginalNativeCheck {
             tap(135, 145)
             check(commands.single() == GameCommand.StartSinglePlayer(gameMaps.first().id, 0)) { commands }
             menu.snapshot(mobile.snapshot().copy(phase = GamePhase.PLAYING))
-            menu.input(UiInput.KeyDown(Input.Keys.BACK))
-            check(commands.last() == GameCommand.PauseGame)
+            val beforeBack = commands.size
+            check(!menu.input(UiInput.KeyDown(Input.Keys.BACK)))
+            check(!menu.input(UiInput.KeyDown(Input.Keys.ESCAPE)))
+            check(commands.size == beforeBack)
             menu.snapshot(mobile.snapshot().copy(phase = GamePhase.PAUSED, canResume = true))
             draw()
-            check(menu.page == GamePage.PAUSE)
+            check(menu.page == GamePage.SETTINGS)
             menu.input(UiInput.KeyDown(Input.Keys.BACK))
             check(commands.last() == GameCommand.ResumeGame)
             menu.snapshot(mobile.snapshot())

@@ -1,11 +1,14 @@
 package kim.der.relaycn.rwgdx.host
 
+import android.app.AlertDialog
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import com.badlogic.gdx.InputAdapter
 import com.badlogic.gdx.utils.ScreenUtils
 import android.view.KeyEvent
 import android.os.Build
+import com.corrodinggames.rts.appFramework.InGameActivity
+import com.corrodinggames.rts.gameFramework.e.a as Storage
 import com.corrodinggames.rts.gameFramework.k
 import kim.der.relaycn.rwframework.capture.FrameCapture
 import kim.der.relaycn.rwframework.ui.*
@@ -15,6 +18,8 @@ import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.plugin.HostResources
 import kim.der.relaycn.rwgdx.ui.DesignedGameUiTheme
 import kim.der.relaycn.rwgdx.ui.GameUiTheme
+import java.io.File
+import java.util.UUID
 
 /** 把当前 Activity 的输入、界面和帧循环接入进程内复用的安卓引擎。 */
 class AndroidGameApplication(
@@ -30,10 +35,25 @@ class AndroidGameApplication(
     private lateinit var client: AndroidGameClient
     private lateinit var runtime: AndroidEngineRuntime
     private lateinit var plugins: GdxPlugins
+    private lateinit var inGameMenu: InGameMenu
+    private var menuDialog: AlertDialog? = null
+    @Volatile private var menuFinishRequested = false
+    // 原版菜单构造器需要主线程 Looper。窗口和生命周期始终由真正的 RwGdxActivity 管理。
+    private val menuAdapter = object : InGameActivity() {
+        override fun selectMenuOption(option: Int) = selectMenuOptionInternal(option)
+        override fun selectMenuOptionInternal(option: Int) = post(Runnable { handleMenuOption(option) })
+        override fun isFinishing() = menuFinishRequested || activity.isFinishing
+        override fun finish() {
+            if (menuFinishRequested) return
+            menuFinishRequested = true
+            activity.runOnUiThread { if (!activity.isFinishing && !activity.isDestroyed) activity.finish() }
+        }
+        override fun showPCMainMenu() = Unit
+    }
     private val capture = GdxFrameCapture()
     private val gameView = AndroidGameView({ resize(width, height) }, { renderer.renderer.c() })
     private var suspended = false
-    private var disposed = false
+    @Volatile private var disposed = false
     private val engineKeys = mutableSetOf<Int>()
     /** 当前 libGDX 绘制区域的宽度，供视图和界面布局使用。 */
     override val width get() = Gdx.graphics.width
@@ -72,6 +92,8 @@ class AndroidGameApplication(
         }, loader.loader, loader.selection, protocolId,
             extraServices = materialTheme() + (FrameCapture::class.java to capture),
             storage = AndroidPluginStorage(activity))
+        inGameMenu = InGameMenu(plugins.client, this, { dialog(it) }, ::dialog, ::exportMap)
+        gameView.setInGameActivity(menuAdapter)
         ui = GameUiController(plugins.client, this)
         ui.replace(plugins.createUi(uiId))
         Gdx.input.setCatchKey(Input.Keys.BACK, true)
@@ -79,12 +101,14 @@ class AndroidGameApplication(
             override fun keyDown(keycode: Int): Boolean {
                 if (ui.input(UiInput.KeyDown(keycode))) return true
                 engineKeys.add(keycode)
-                return engine.a(keycode, KeyEvent(KeyEvent.ACTION_DOWN, keycode))
+                val engineKey = engineKeyCodeForAndroid(keycode)
+                return engine.a(engineKey, KeyEvent(KeyEvent.ACTION_DOWN, engineKey))
             }
             override fun keyUp(keycode: Int): Boolean {
                 // 按下时归引擎的键必须释放，即使松开时 UI 已切换。
                 if (engineKeys.remove(keycode)) {
-                    engine.b(keycode, KeyEvent(KeyEvent.ACTION_UP, keycode))
+                    val engineKey = engineKeyCodeForAndroid(keycode)
+                    engine.b(engineKey, KeyEvent(KeyEvent.ACTION_UP, engineKey))
                     return true
                 }
                 return ui.input(UiInput.KeyUp(keycode))
@@ -113,6 +137,51 @@ class AndroidGameApplication(
             }
         })
         resize(width,height)
+    }
+
+    private fun handleMenuOption(option: Int) {
+        if (inGameMenu.select(option)) return
+        when (option) {
+            9 -> engine.bl = !engine.bl
+            11 -> engine.cb?.h?.b()?.let { dialog(it) }
+            22 -> { engine.cR = true; engine.bP.u = false }
+            else -> dialog("当前引擎不支持菜单操作 $option")
+        }
+    }
+
+    private fun dialog(text: String, canReturn: Boolean = false, answer: ((InGameMenu.Decision?) -> Unit)? = null) {
+        releaseInput()
+        activity.runOnUiThread {
+            if (disposed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+            fun complete(choice: InGameMenu.Decision?) {
+                if (answer != null) post(Runnable { answer(choice) })
+            }
+            menuDialog?.dismiss()
+            val builder = AlertDialog.Builder(activity).setMessage(text)
+                .setPositiveButton(android.R.string.ok) { _, _ -> complete(InGameMenu.Decision.ACCEPT) }
+            if (answer != null) builder.setNegativeButton(android.R.string.cancel) { _, _ -> complete(null) }
+                .setOnCancelListener { complete(null) }
+            if (canReturn) builder.setNeutralButton("返回房间") { _, _ -> complete(InGameMenu.Decision.RETURN_TO_ROOM) }
+            menuDialog = builder.show().apply {
+                setOnDismissListener { if (menuDialog === this) menuDialog = null }
+            }
+        }
+    }
+
+    private fun exportMap(name: String) {
+        require(AndroidGameContent.isSafeName("$name.tmx")) { "无效地图名称" }
+        val directory = "/SD/rustedWarfare/maps/"
+        val target = File(Storage.e("$directory$name.tmx"))
+        require(!Storage.i(target.path)) { "同名地图已存在" }
+        val staged = "${directory}pending-${UUID.randomUUID()}.tmx"
+        val source = File(Storage.e(staged))
+        try {
+            check(engine.bI.a(engine.di, staged) && Storage.i(source.path) &&
+                Storage.a(source)?.use { it.read() != -1 } == true) { "地图写入失败，请检查存储权限和空间" }
+            AndroidGameContent.transferFiles(source, target, false)
+        } finally {
+            if (Storage.i(source.path)) check(Storage.b(source)) { "无法清理临时地图：$source" }
+        }
     }
 
     private fun materialTheme(): Map<Class<*>, Any> {
@@ -156,12 +225,18 @@ class AndroidGameApplication(
         } finally { renderer.endFrame() }
         client.refresh()
         plugins.afterFrame(delta)
-        if (plugins.client.snapshot().phase != GamePhase.PLAYING) releaseInput()
+        if (plugins.client.snapshot().phase != GamePhase.PLAYING) {
+            inGameMenu.invalidate()
+            releaseInput()
+        }
         ui.render(delta)
         capture.endFrame()
     }
     private fun releaseInput() {
-        if (::engine.isInitialized) engineKeys.forEach { engine.b(it, KeyEvent(KeyEvent.ACTION_UP, it)) }
+        if (::engine.isInitialized) engineKeys.forEach {
+            val engineKey = engineKeyCodeForAndroid(it)
+            engine.b(engineKey, KeyEvent(KeyEvent.ACTION_UP, engineKey))
+        }
         engineKeys.clear(); gameView.clearTouches()
     }
     /** 挂起帧循环，释放引擎按键和触点，并通知视图和界面暂停。 */
@@ -197,6 +272,8 @@ class AndroidGameApplication(
     override fun disposeGame() {
         if (disposed) return
         disposed = true
+        gameView.setInGameActivity(null)
+        activity.runOnUiThread { menuDialog?.dismiss(); menuDialog = null }
         capture.close()
         HostResources.close(
             { Gdx.input.inputProcessor = null },
@@ -214,3 +291,8 @@ class AndroidGameApplication(
         )
     }
 }
+
+/** 原始 Back 键只在进入引擎时改为 Escape，宿主仍按原键码跟踪成对释放。 */
+@JvmName("engineKeyCodeForAndroid")
+internal fun engineKeyCodeForAndroid(keycode: Int) =
+    if (keycode == Input.Keys.BACK) KeyEvent.KEYCODE_ESCAPE else keycode

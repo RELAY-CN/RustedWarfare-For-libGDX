@@ -61,7 +61,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
             }
             native.loadFont(File(resources, "font/NotoSansCJKsc-Regular.otf").absolutePath, "notoSans")
             native.loadFont(File(resources, "font/DroidSansFallback.ttf").absolutePath, "fallback")
-            openDocument("mainMenu.rml")
+            openDocument(if (state.phase == GamePhase.PAUSED) "settings.rml" else "mainMenu.rml")
         } catch (failure: Throwable) {
             native.close(); rocket = null
             throw failure
@@ -106,7 +106,9 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         "exit" -> host.requestExit()
         "askQuitGame" -> if (state.phase == GamePhase.PAUSED) submit(GameCommand.ResumeGame) else host.requestExit()
         "resumeNonMenu", "resume" -> submit(GameCommand.ResumeGame)
-        "back", "backOrClose" -> rocket?.backToLastDocument()
+        "back", "backOrClose" -> if (state.phase == GamePhase.PAUSED && rocket?.activeDocument?.documentPath == "settings.rml") {
+            submit(GameCommand.ResumeGame)
+        } else rocket?.backToLastDocument()
         "open", "openAfterHelpPopup", "openIfNotDemo", "delayedOpenNoHistory" -> openDocument(args.first() as String)
         "setPageMinWidthAndHeight" -> { require(args.size == 2 && args.all { it is Double && it > 0 }); null }
         else -> error("Original UI script is not connected to Framework: $name($args)")
@@ -143,13 +145,15 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     }
     /** 按经过的秒数推进原版菜单脚本。 */
     override fun update(deltaSeconds: Float) = interpreter.update(deltaSeconds)
-    /** 暂停时重新计算原版“继续”按钮，清除开局前的选图历史。 */
+    /** 局内设置和退局均从新文档开始，避免返回已结束的选图流程。 */
     override fun onSnapshot(snapshot: GameSnapshot) {
-        val enteringPause = state.phase != GamePhase.PAUSED && snapshot.phase == GamePhase.PAUSED
+        val previous = state.phase
         state = snapshot
-        if (enteringPause) {
+        if (previous == snapshot.phase) return
+        if (snapshot.phase == GamePhase.PAUSED || snapshot.phase == GamePhase.MENU &&
+            (previous == GamePhase.PLAYING || previous == GamePhase.PAUSED)) {
             scripts.clear()
-            openDocument("mainMenu.rml")
+            openDocument(if (snapshot.phase == GamePhase.PAUSED) "settings.rml" else "mainMenu.rml")
             rocket?.clearHistory()
         }
     }
@@ -170,16 +174,11 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
             while (scripts.isNotEmpty()) { check(count++ < 100) { "Original UI event loop" }; execute(scripts.removeFirst()) }
         }
     }
-    /** 对局中仅拦截返回键和 Esc 请求暂停。菜单中将键鼠输入及修饰键状态交给原生界面。 */
+    /** 对局输入交给原版引擎。菜单中将键鼠输入及修饰键状态交给原生界面。 */
     override fun input(event: UiInput): Boolean {
         val native = rocket ?: return false
         if (closed || paused) return false
-        if (state.phase == GamePhase.PLAYING) {
-            if (event is UiInput.KeyDown && event.keyCode in listOf(Input.Keys.ESCAPE, Input.Keys.BACK)) {
-                submit(GameCommand.PauseGame); return true
-            }
-            return false
-        }
+        if (state.phase == GamePhase.PLAYING) return false
         if (event is UiInput.KeyDown && bindings.keyDown(event.keyCode)) return true
         val modifiers = (if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) 2 else 0) or
             (if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) 1 else 0) or

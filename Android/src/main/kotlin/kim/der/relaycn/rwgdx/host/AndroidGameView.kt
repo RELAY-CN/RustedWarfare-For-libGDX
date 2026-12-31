@@ -14,6 +14,7 @@ class AndroidGameView(private val resize: () -> Unit, private val canvas: () -> 
     private var paused = false
     private var surface = true
     private var acquiredCanvas: l? = null
+    private var menu: InGameActivity? = null
 
     /** 只有已接受的按下才能产生后续移动，失焦或超出容量的手指不会重新激活。 */
     fun hasPointer(id: Int) = id in pointers
@@ -63,10 +64,10 @@ class AndroidGameView(private val resize: () -> Unit, private val canvas: () -> 
     override fun getDirectSurfaceRendering() = true
     /** 关闭原版基础绘制路径，使用宿主提供的帧画布。 */
     override fun usingBasicDraw() = false
-    /** 宿主使用 RwGdxActivity，此处始终返回 null。 */
-    override fun getInGameActivity(): InGameActivity? = null
-    /** 仅接受解除原版 Activity 关联的 null 参数。 */
-    override fun setInGameActivity(activity: InGameActivity?) { require(activity == null) }
+    /** 引擎通过此入口构造并派发原版局内菜单。 */
+    override fun getInGameActivity(): InGameActivity? = menu
+    /** 菜单适配器仅在当前宿主存活期间有效。 */
+    override fun setInGameActivity(activity: InGameActivity?) { menu = activity }
     /** 绘图接口由运行时直接注入，此处返回 null。 */
     override fun getRenderer(): a? = null
     /**

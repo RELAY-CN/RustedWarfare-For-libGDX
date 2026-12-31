@@ -10,8 +10,10 @@ import com.badlogic.gdx.InputAdapter
 import com.badlogic.gdx.InputProcessor
 import com.corrodinggames.rts.appFramework.g
 import com.corrodinggames.rts.gameFramework.ac as InputController
+import com.corrodinggames.rts.gameFramework.e.a as Storage
 import com.corrodinggames.rts.gameFramework.l
 import com.corrodinggames.rts.gameFramework.n
+import com.corrodinggames.librocket.scripts.ScriptEngine
 import kim.der.relaycn.rwframework.capture.FrameCapture
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.audio.DesktopSoundFactory
@@ -23,6 +25,9 @@ import kim.der.relaycn.rwgdx.plugin.GdxPlugins
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.plugin.HostResources
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
 /** 在桌面窗口内驱动原版引擎，管理渲染、音频、插件和游戏输入的生命周期。 */
@@ -40,6 +45,7 @@ class DesktopGameApplication(
     private lateinit var music: DesktopMusicFactory
     private lateinit var pluginLoader: DesktopPluginLoader
     private lateinit var plugins: GdxPlugins
+    private lateinit var inGameMenu: InGameMenu
     private val capture = GdxFrameCapture()
     private var fullMap = false
     private val videoBuffers by lazy { com.corrodinggames.rts.game.b.c() }
@@ -70,15 +76,25 @@ class DesktopGameApplication(
     override fun requestExit() = application.exit()
     /** 通过当前应用显示文本输入框，结果投回原应用的渲染队列，取消时传入 `null`。 */
     override fun requestTextInput(title: String, initialText: String, completed: (String?) -> Unit) {
+        dialog(title, initialText) { decision, text ->
+            completed(text.takeIf { decision == InGameMenu.Decision.ACCEPT })
+        }
+    }
+
+    private fun message(text: String) = dialog(text)
+
+    private fun dialog(title: String, initial: String? = null, canReturn: Boolean = false,
+                       completed: ((InGameMenu.Decision?, String?) -> Unit)? = null) {
         if (disposed) return
-        if (textInput != null) return post(Runnable { completed(null) })
+        if (textInput != null) return post(Runnable { completed?.invoke(null, null) })
         releaseGameInput()
-        val dialog = DesktopTextInput(title, initialText, plugins.client.snapshot().phase) { source, answer ->
+        val dialog = DesktopTextInput(title, initial, plugins.client.snapshot().phase, completed != null, canReturn) { source, answer ->
             // 退出派发栈后再释放舞台。重复按键或已失效的结果不能关闭下一个输入框。
             post(Runnable {
                 if (textInput === source) {
+                    val text = source.text
                     closeTextInput()
-                    completed(answer.takeIf { source.phase == plugins.client.snapshot().phase })
+                    completed?.invoke(answer.takeIf { source.phase == plugins.client.snapshot().phase }, text)
                 }
             })
         }
@@ -131,10 +147,7 @@ class DesktopGameApplication(
         engine.bQ.sendReports = false
         val menu = object : g() {
             override fun c(option: Int) = d(option)
-            override fun d(option: Int) {
-                if (option == 2 || option == 15 || option == 20) client.submit(GameCommand.PauseGame) { }
-                else client.emit(GameEvent.Notice("游戏菜单", "菜单操作 $option 尚未提供展示入口"))
-            }
+            override fun d(option: Int) = post(Runnable { selectMenuOption(option) })
             override fun m() { client.submit(GameCommand.PauseGame) { } }
         }
         view = DesktopGameView(menu)
@@ -151,6 +164,9 @@ class DesktopGameApplication(
             }
         }, pluginLoader.loader, DesktopPluginPicker.selection(pluginLoader.loader, uiId), System.getProperty("rw.protocol"),
             extraServices = mapOf(FrameCapture::class.java to capture))
+        inGameMenu = InGameMenu(plugins.client, this, ::message, { title, canReturn, answer ->
+            dialog(title, canReturn = canReturn) { decision, _ -> answer(decision) }
+        }, ::exportMap) { ScriptEngine.getInstance().addScriptToQueue("mp.reinviteAsk();") }
         if (uiId == "librocket") DesktopNativeLibraries.initializeLibRocket(pluginLoader.loader)
         ui = GameUiController(plugins.client, this)
         ui.replace(plugins.createUi(uiId))
@@ -191,6 +207,34 @@ class DesktopGameApplication(
         resize(width, height)
         onLoading = null
     }
+
+    private fun selectMenuOption(option: Int) {
+        if (inGameMenu.select(option)) return
+        when (option) {
+            9 -> engine.bo = !engine.bo
+            11 -> engine.ce?.h?.b()?.let(::message)
+            22 -> { engine.cU = true; engine.bS.u = false }
+            else -> message("当前引擎不支持菜单操作 $option")
+        }
+    }
+
+    private fun exportMap(name: String) {
+        val directory = "/SD/rusted_warfare_maps/"
+        val maps = DesktopGameContentFiles(File(Storage.e(directory)), ".tmx")
+        val target = maps.name(name)
+        require(!maps.resolve(target).exists()) { "同名地图已存在" }
+        val staged = "pending-${UUID.randomUUID()}.tmx"
+        val source = maps.resolve(staged)
+        try {
+            engine.bL.b(engine.dl, directory + staged)
+            maps.publish(staged, target, false)
+        } catch (failure: com.corrodinggames.rts.game.b.f) {
+            throw IOException(failure.message, failure)
+        } finally {
+            Files.deleteIfExists(java.nio.file.Paths.get(source.absolutePath))
+        }
+    }
+
     private fun movePointer(x: Int, y: Int) {
         pointerX = x.toFloat(); pointerY = y.toFloat()
         view.pointer.a(pointerX, pointerY)
@@ -253,7 +297,10 @@ class DesktopGameApplication(
         client.refresh()
         plugins.afterFrame(Gdx.graphics.deltaTime)
         val phase = plugins.client.snapshot().phase
-        if (phase != GamePhase.PLAYING) releaseGameInput()
+        if (phase != GamePhase.PLAYING) {
+            inGameMenu.invalidate()
+            releaseGameInput()
+        }
         ui.render(Gdx.graphics.deltaTime)
         textInput?.let {
             if (it.phase != phase) it.cancel()

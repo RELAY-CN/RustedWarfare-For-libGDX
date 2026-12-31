@@ -65,6 +65,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
 
     init {
         navigation.synchronize(state)
+        if (state.phase == GamePhase.PAUSED) navigation.open(SETTINGS)
         if (state.phase == GamePhase.CONNECTING) navigation.open(MULTIPLAYER)
     }
 
@@ -85,6 +86,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             val joining = page == MULTIPLAYER && (next.phase == GamePhase.CONNECTING ||
                 state.phase == GamePhase.CONNECTING && next.phase == GamePhase.MENU)
             navigation.synchronize(next)
+            if (next.phase == GamePhase.PAUSED) navigation.open(SETTINGS)
             if (joining) navigation.open(MULTIPLAYER) else {
                 pageGeneration++
                 form = null
@@ -148,6 +150,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
     }
 
     private fun previous() {
+        if (page == SETTINGS && state.phase == GamePhase.PAUSED) return submit(GameCommand.ResumeGame)
         if (!navigation.back()) return host.requestExit()
         pageGeneration++
         show("")
@@ -161,7 +164,6 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
             help > 0 -> { help = 0; dirty = true }
             state.phase == GamePhase.CONNECTING -> submit(GameCommand.CancelJoin)
             form != null -> editConnection(null)
-            page == PAUSE -> submit(GameCommand.ResumeGame)
             editingRoom != null || editingPlayer != null -> closeRoomOptions()
             page == ROOM -> toggleLeave()
             page == SETTINGS -> saveSettings()
@@ -192,7 +194,6 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
         val service = client as? GameContent ?: return show("当前宿主未提供内容服务")
         service.request(command, onPage { result ->
             if (result is GameContentResult.Rejected) show(result.reason)
-            else if (command is GameContentRequest.SaveGame) show("游戏已保存")
             else dirty = true
         })
     }
@@ -268,13 +269,6 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
                     row("loadSave") { open(SAVES) }
                 }
                 page == SETTINGS -> appendSettings()
-                page == PAUSE -> {
-                    append(button("继续游戏") { submit(GameCommand.ResumeGame) })
-                    if (state.room == null && content?.capabilities?.contains(GameContentCapability.SAVE_GAME) == true)
-                        append(button("保存游戏") { prompt("存档名称", "") { request(GameContentRequest.SaveGame(it)) } })
-                    append(button(text("front.settings")) { open(SETTINGS) })
-                    append(button("返回主菜单") { submit(GameCommand.LeaveGame()) })
-                }
                 page == SAVES || page == REPLAYS -> appendFiles()
                 page == MULTIPLAYER -> appendLobby()
                 page == ROOM -> appendRoom(checkNotNull(state.room))
@@ -581,10 +575,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
 
     fun input(event: UiInput): Boolean {
         val backKey = event is UiInput.KeyDown && event.keyCode in listOf(Input.Keys.BACK, Input.Keys.ESCAPE)
-        if (state.phase == GamePhase.PLAYING) {
-            if (backKey) submit(GameCommand.PauseGame)
-            return backKey
-        }
+        if (state.phase == GamePhase.PLAYING) return false
         if (saving) return true
         when {
             backKey -> back()

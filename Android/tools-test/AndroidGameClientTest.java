@@ -4,6 +4,8 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import android.view.KeyEvent;
+import com.badlogic.gdx.Input;
 import kim.der.relaycn.rwframework.ui.CommandResult;
 import kim.der.relaycn.rwframework.ui.GameEvent;
 import com.corrodinggames.rts.gameFramework.j.RoomChat;
@@ -13,6 +15,7 @@ import kim.der.relaycn.rwgdx.plugin.HostResources;
 import kotlin.Unit;
 import kotlin.jvm.functions.Function1;
 import sun.misc.Unsafe;
+import static kim.der.relaycn.rwgdx.host.AndroidGameApplicationKt.engineKeyCodeForAndroid;
 
 /** 绕过需要设备的构造过程，直接验证生产关闭入口在多项清理失败后仍释放会话。 */
 public final class AndroidGameClientTest {
@@ -22,8 +25,14 @@ public final class AndroidGameClientTest {
         }
         repeatedFailureStillReleasesRemainingResources();
         touchSnapshotPreservesTapAndMultitouch();
+        backKeyUsesEscapeOnlyAtEngineBoundary();
         roomChatFollowsEngineQueue();
-        System.out.println("PASS: Android client cleanup, touch input and room chat");
+        System.out.println("PASS: Android client cleanup, touch input, key mapping and room chat");
+    }
+
+    private static void backKeyUsesEscapeOnlyAtEngineBoundary() {
+        check(KeyEvent.KEYCODE_ESCAPE == engineKeyCodeForAndroid(Input.Keys.BACK), "Back 未映射到引擎 Escape");
+        check(Input.Keys.SPACE == engineKeyCodeForAndroid(Input.Keys.SPACE), "普通按键被意外重映射");
     }
 
     private static void roomChatFollowsEngineQueue() {
