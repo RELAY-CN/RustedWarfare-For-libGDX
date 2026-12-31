@@ -148,9 +148,10 @@ class DesktopGameApplication(
         val menu = object : g() {
             override fun c(option: Int) = d(option)
             override fun d(option: Int) = post(Runnable {
-                if (option == 15 || option == 20) showMainMenu() else selectMenuOption(option)
+                if (option == 20) showMainMenu() else selectMenuOption(option)
             })
-            override fun m() = showMainMenu()
+            // 原版 m() 是地图收尾回调，不触发 Activity 或菜单生命周期变化。
+            override fun m() = Unit
         }
         view = DesktopGameView(menu)
         engine.a(null, view, true)
@@ -220,7 +221,7 @@ class DesktopGameApplication(
         }
     }
 
-    /** 原版桌面桥接的返回主菜单操作必须跳过局内确认弹窗。 */
+    /** 桌面没有 Android Activity 可结束，原版退出菜单统一回到 libGDX 主菜单。 */
     private fun showMainMenu() {
         client.submit(GameCommand.LeaveGame()) { }
     }
