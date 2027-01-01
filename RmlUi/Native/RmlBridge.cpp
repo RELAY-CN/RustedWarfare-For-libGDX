@@ -12,8 +12,15 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
+
+#if defined(_WIN32) && !defined(_WIN64) && (defined(_M_IX86) || defined(__i386__))
+// x86 JVM 由被调方清栈，误用省略 __stdcall 的头文件会在首次 JNI 调用时破坏调用栈。
+static_assert(std::is_same_v<void (JNICALL *)(), void (__stdcall *)()>,
+    "Windows x86 JNI requires __stdcall. Set -PnativeJdkHome to a 32-bit JDK 17.");
+#endif
 
 namespace {
 void fail(JNIEnv* env, const char* message) {
