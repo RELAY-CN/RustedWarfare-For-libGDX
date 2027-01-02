@@ -49,6 +49,7 @@ Windows x64 和 Android 9 模拟器已通过本机 TCP 转发互为房主，使�
 | [Core](Core/README.md) | 共用绘图、Scene2D 页面与插件接入 |
 | [Desktop](Desktop/README.md) | 桌面宿主、游戏组包和插件选择 |
 | [Android](Android/README.md) | Android 宿主、资源组包和 APK 插件 |
+| [Plugin-Android](Plugin-Android/README.md) | 已安装插件的配置页、设置回传与 Material 动态色 |
 | [RmlUi](RmlUi/README.md) | JNI 与 libGDX 渲染桥 |
 | [UI-Plugin](UI-Plugin/README.md) | 五个独立界面的介绍、构建和安装 |
 | [Java-Doc](docs/java-doc.md) | 聚合模块 API 文档；配置位于 `Java-Doc/build.gradle.kts`，注释由各源码模块维护 |
