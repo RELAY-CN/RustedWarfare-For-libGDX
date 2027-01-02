@@ -10,7 +10,7 @@
 
 | 模块 | UI ID | 展示方式与平台 |
 | --- | --- | --- |
-| [libRocket](libRocket/README.md) | `librocket` | 原版 libRocket JNI 与文档，桌面 |
+| [libRocket](libRocket/README.md) | `librocket` | 桌面加载原版 JNI 与文档，Android 使用 libRocket Core 和移动触控布局 |
 | [RmlUi-libRocket](RmlUi-libRocket/README.md) | `rmlui` | 桌面加载原版 RML，Android 使用参考 1.15 APK 的独立触控布局 |
 | [MaterialDesign](MaterialDesign/README.md) | `material`、`ai-agent` | Scene2D Material 主题与卡片布局 |
 | [HumanInterfaceGuidelines](HumanInterfaceGuidelines/README.md) | `hig` | Scene2D 明亮分组与自适应分栏 |
@@ -24,6 +24,6 @@
 
 桌面可通过启动页导入 JAR，也可放入游戏 JAR 同级 `plugins/`。首次启动默认使用 `rmlui`。在[游戏设置](../README.md#在游戏内切换界面)中保存选择，下次启动时生效。桌面参数 `-Drw.ui=<UI ID>` 优先于已保存的选择。
 
-Android 的四个支持模块提供 `alignApk` 和 `bundleRelease`。前者生成待签名 APK，后者读取正式签名环境变量并生成发行包。通过宿主启动页导入插件，或选择已安装的插件应用。SDK、签名与 NDK 参数见[Android 构建](../docs/build.md#android)。
+五个界面模块均提供 `alignApk` 和 `bundleRelease`。前者生成待签名 APK，后者读取正式签名环境变量并生成发行包。通过宿主启动页导入插件，或选择已安装的插件应用。SDK、签名与 NDK 参数见[Android 构建](../docs/build.md#android)。
 
 顶层 [Plugin-Android](../Plugin-Android/README.md) 基础模块提供共用配置 Activity 与 Android 资源，打包规则由 `buildSrc` 的 `UiPluginPackaging` 维护。`UI-Plugin/` 仅放五个独立插件；共用实现归入 Core、RmlUi 或对应平台基础模块，基础模块不依赖具体主题。插件入口索引和 `.properties` 声明必须与实际注册的 UI ID 一致。

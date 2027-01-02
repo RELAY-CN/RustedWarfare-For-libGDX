@@ -2,6 +2,7 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.JavaExec
+import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.bundling.Jar
 import org.gradle.kotlin.dsl.*
 import java.io.File
@@ -13,18 +14,29 @@ import java.util.zip.ZipOutputStream
 
 /** 仅把插件实现作为 D8 program input，宿主和 Framework 留在父加载器。 */
 class UiPluginPackaging : Plugin<Project> {
-    /** 为界面插件注册桌面 JAR 任务。具备 Android 支持的模块还会注册资源、DEX、对齐和签名任务。 */
+    /** 注册桌面发行 JAR 和独立 Android 插件 APK 的编译、对齐与签名任务。 */
     override fun apply(project: Project) = with(project) {
-        val pluginJar = tasks.named<Jar>("jar")
-        tasks.register("bundleDesktop") { dependsOn(pluginJar) }
-        // 原版 libRocket 没有 Android JNI 制品，不生成无法运行的 APK。
-        if (name == "libRocket") return@with
+        val desktopJar = tasks.named<Jar>("jar")
+        tasks.register("bundleDesktop") { dependsOn(desktopJar) }
+        // libRocket 桌面端依赖原版 com.LibRocket 和 rocketConnector，其类和动态库不能进入 Android 包。
+        val sources = extensions.getByType<SourceSetContainer>()
+        val android = if (name == "libRocket") sources.create("android") else sources.getByName("main")
+        val pluginJar = if (name == "libRocket") {
+            val bridge = project(":RmlUi")
+            dependencies.add(android.compileOnlyConfigurationName, project(":Core"))
+            dependencies.add(android.compileOnlyConfigurationName, bridge)
+            tasks.register<Jar>("androidJar") {
+                archiveClassifier.set("android")
+                from(android.output, bridge.extensions.getByType<SourceSetContainer>().getByName("main").output)
+            }
+        } else desktopJar
         val compilerTools = androidCompilerTools()
         val uiId = mapOf("libRocket" to "librocket", "RmlUi-libRocket" to "rmlui",
             "MaterialDesign" to "material", "HumanInterfaceGuidelines" to "hig", "FluentDesign" to "fluent").getValue(name)
         val applicationId = "kim.der.relaycn.rwgdx.plugin.$uiId"
         // 桌面启动器与插件列表显示的应用名；不能在任务闭包内读取 name，那里指向任务名。
-        val pluginTitle = mapOf("rmlui" to "RW 界面 · RmlUi", "material" to "RW 界面 · Material Design",
+        val pluginTitle = mapOf("librocket" to "RW 界面 · libRocket", "rmlui" to "RW 界面 · RmlUi",
+            "material" to "RW 界面 · Material Design",
             "hig" to "RW 界面 · Human Interface", "fluent" to "RW 界面 · Fluent Design").getValue(uiId)
         val sdk = providers.gradleProperty("androidSdk").orElse(providers.environmentVariable("ANDROID_HOME"))
         val androidJar = sdk.map { File(it, "platforms/android-35/android.jar") }
@@ -73,7 +85,7 @@ class UiPluginPackaging : Plugin<Project> {
         val dex = layout.buildDirectory.dir("plugin/dex")
         val dexPlugin = tasks.register<JavaExec>("dexPlugin") {
             dependsOn(pluginJar, configurationJar)
-            val hostClasspath = configurations.named("compileClasspath")
+            val hostClasspath = configurations.named(android.compileClasspathConfigurationName)
             inputs.files(pluginJar.flatMap { it.archiveFile }, configurationJar.flatMap { it.archiveFile }, hostClasspath, androidJar)
             outputs.dir(dex)
             mainClass.set("com.android.tools.r8.D8")
@@ -86,7 +98,11 @@ class UiPluginPackaging : Plugin<Project> {
                     listOf(pluginJar.get().archiveFile.get().asFile.absolutePath, configurationJar.get().archiveFile.get().asFile.absolutePath)
             }
         }
-        val nativeLibraries = if (name == "RmlUi-libRocket") registerRmlUiAndroidLibraries() else emptyMap()
+        val nativeLibraries = when (uiId) {
+            "rmlui" -> registerAndroidLibraries(project(":RmlUi"), "rw_rmlui", "rmluiSourceDir", "RMLUI_SOURCE_DIR")
+            "librocket" -> registerAndroidLibraries(project, "rw_librocket", "libRocketSourceDir", "FETCHCONTENT_SOURCE_DIR_LIBROCKET")
+            else -> emptyMap()
+        }
         val unsigned = layout.buildDirectory.file("plugin/unsigned.apk")
         tasks.register("assembleUnsigned") {
             dependsOn(dexPlugin, linkResources)
@@ -130,34 +146,42 @@ class UiPluginPackaging : Plugin<Project> {
     }
 }
 
-private fun Project.registerRmlUiAndroidLibraries(): Map<String, org.gradle.api.file.ConfigurableFileCollection> {
+private fun Project.registerAndroidLibraries(
+    module: Project,
+    target: String,
+    sourceProperty: String,
+    sourceOption: String,
+): Map<String, org.gradle.api.file.ConfigurableFileCollection> {
     val sdk = providers.gradleProperty("androidSdk").orElse(providers.environmentVariable("ANDROID_HOME"))
     val ndk = providers.gradleProperty("androidNdk").orElse(providers.environmentVariable("ANDROID_NDK_HOME"))
         .orElse(sdk.map { File(it, "ndk/28.2.13676358").path })
     val cmake = providers.gradleProperty("cmakeExecutable").orElse("cmake")
-    val source = project(":RmlUi").file("Native")
+    val source = module.file("Native")
+    val sourceDir = providers.gradleProperty(sourceProperty).orElse("")
+    val library = module.name.replaceFirstChar { it.uppercase() }
     return listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64").associateWith { abi ->
-        val buildDir = project(":RmlUi").layout.buildDirectory.dir("android/$abi").get().asFile
+        val buildDir = module.layout.buildDirectory.dir("android/$abi").get().asFile
         val taskSuffix = abi.replace(Regex("[^A-Za-z0-9]"), "_")
-        val configure = tasks.register<Exec>("configureRmlUi_$taskSuffix") {
-            inputs.dir(source); inputs.property("ndk", ndk); inputs.property("cmake", cmake)
+        val configure = tasks.register<Exec>("configure${library}_$taskSuffix") {
+            inputs.file(File(source, "CMakeLists.txt"))
+            inputs.property("ndk", ndk); inputs.property("cmake", cmake)
             inputs.property("ninja", providers.gradleProperty("ninjaExecutable").orElse(""))
-            inputs.property("rmluiSourceDir", providers.gradleProperty("rmluiSourceDir").orElse(""))
+            inputs.property(sourceProperty, sourceDir)
             inputs.property("freetypeSourceDir", providers.gradleProperty("freetypeSourceDir").orElse(""))
             outputs.file(File(buildDir, "CMakeCache.txt"))
             doFirst {
                 commandLine(cmake.get(), "-S", source, "-B", buildDir, "-G", "Ninja",
                     "-DCMAKE_TOOLCHAIN_FILE=${File(ndk.get(), "build/cmake/android.toolchain.cmake")}",
                     "-DANDROID_ABI=$abi", "-DANDROID_PLATFORM=android-21", "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release",
-                    "-DRMLUI_SOURCE_DIR=${providers.gradleProperty("rmluiSourceDir").getOrElse("")}",
+                    "-D$sourceOption=${sourceDir.get()}",
                     "-DFETCHCONTENT_SOURCE_DIR_FREETYPE=${providers.gradleProperty("freetypeSourceDir").getOrElse("")}")
                 providers.gradleProperty("ninjaExecutable").orNull?.let { args("-DCMAKE_MAKE_PROGRAM=$it") }
             }
         }
-        val build = tasks.register<Exec>("buildRmlUi_$taskSuffix") {
+        val build = tasks.register<Exec>("build${library}_$taskSuffix") {
             dependsOn(configure)
-            commandLine(cmake.get(), "--build", buildDir, "--target", "rw_rmlui", "--parallel", "4")
+            commandLine(cmake.get(), "--build", buildDir, "--target", target, "--parallel", "4")
         }
-        files(File(buildDir, "librw_rmlui.so")).builtBy(build)
+        files(File(buildDir, "lib$target.so")).builtBy(build)
     }
 }

@@ -5,6 +5,7 @@ import com.badlogic.gdx.Gdx
 import kim.der.relaycn.rwframework.plugin.BaseGamePlugin
 import kim.der.relaycn.rwframework.plugin.PluginContext
 import kim.der.relaycn.rwframework.plugin.PluginDescriptor
+import kim.der.relaycn.rwframework.ui.GameUi
 import kim.der.relaycn.rwframework.ui.GameUiFactory
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 
@@ -15,8 +16,8 @@ class OriginalRmlUiPlugin : BaseGamePlugin() {
     /** 注册 `rmlui` 工厂，选用该界面时再创建页面实例。 */
     override fun load(context: PluginContext) = context.registerUi(object : GameUiFactory {
         override val id = "rmlui"
-        override fun create() = if (Gdx.app.type == Application.ApplicationType.Android)
-            OriginalRmlGameUi(context.services.require(UiAssets::class.java))
-        else OriginalRmlGameUi()
+        override fun create(): GameUi = if (Gdx.app.type == Application.ApplicationType.Android) {
+            AndroidRmlGameUi(context.services.require(UiAssets::class.java))
+        } else OriginalRmlGameUi()
     })
 }

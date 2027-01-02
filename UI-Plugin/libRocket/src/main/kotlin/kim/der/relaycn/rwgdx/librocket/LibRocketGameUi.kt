@@ -34,7 +34,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         check(rocket == null && !closed)
         LibRocketPlugin.requireSupportedPlatform()
         check(Gdx.app.type == Application.ApplicationType.Desktop) {
-            "libRocket requires the original desktop rocketConnector JNI library; Android is not supported"
+            "This desktop plugin requires rocketConnector. Install libRocket.apk on Android."
         }
         this.client = client; this.host = host; state = client.snapshot()
         bindings = OriginalKeyBindings(client, host, this)

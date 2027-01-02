@@ -17,27 +17,23 @@ import kotlin.math.roundToInt
 
 private val roomIncome = listOf(1f, 1.5f, 2f, 2.5f)
 
-/** 布局只来自插件。图像沿用宿主 APK 的 drawable 和内置地图资源。 */
-internal fun mobileResource(source: String, images: UiAssets, asset: (String) -> ByteArray): ByteArray {
-    val path = source.removePrefix("rw-mobile/")
-    return when {
-        path == "menu.rml" || path == "menu.rcss" ->
-            checkNotNull(AndroidMenu::class.java.getResourceAsStream("/rw-mobile/$path")) { "缺少移动布局 $path" }
-                .use { it.readBytes() }
-        path.startsWith("drawable/") && path.endsWith(".png") ->
-            images.image(path.removePrefix("drawable/").removeSuffix(".png"))
-        path.startsWith("maps/") && path.endsWith("_map.png") && originalResourcePath(path) == path -> asset(path)
-        else -> error("不支持的移动界面资源 $source")
-    }
-}
-
-/** 使用 APK 布局对应的页面与触控动作。保留逻辑状态，Surface 重建时只替换文档句柄。 */
-internal class AndroidMenu(private val client: GameClient, private val host: UiHost, private val strings: Properties) {
+/** 两种原生引擎共用的移动菜单。Surface 重建时保留导航、房间与设置草稿。 */
+class AndroidMenu(
+    private val client: GameClient,
+    private val host: UiHost,
+    private val strings: Properties,
+    private val libRocket: Boolean = false,
+) {
     private val navigation = GameNavigation()
+    /** 当前触摸事件所属的页面。 */
     val page get() = navigation.page
     private var state = client.snapshot()
+    internal val playing get() = state.phase == GamePhase.PLAYING
     private val content get() = (client as? GameContent)?.content()
     private var native = 0L
+    private var width = host.width
+    private var height = host.height
+    private var density = host.density
     private var pageGeneration = 0L
     private var inputGeneration = 0L
     private val actions = mutableListOf<() -> Unit>()
@@ -74,17 +70,58 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
         if (state.phase == GamePhase.CONNECTING) navigation.open(MULTIPLAYER)
     }
 
+    /** 只从插件读取布局。图片由宿主从 APK 的 drawable 与内置地图目录提供。 */
+    fun readResource(source: String, images: UiAssets, asset: (String) -> ByteArray): ByteArray {
+        val path = source.removePrefix("rw-mobile/")
+        return when {
+            path == "menu.rml" || path == "menu.rcss" -> {
+                val bytes = checkNotNull(javaClass.getResourceAsStream("/rw-mobile/$path")) { "缺少移动布局 $path" }
+                    .use { it.readBytes() }
+                if (libRocket && path == "menu.rcss") {
+                    rocketStyle(bytes.toString(Charsets.UTF_8), width, height, density).toByteArray()
+                } else bytes
+            }
+            path.startsWith("drawable/") && path.endsWith(".png") ->
+                images.image(path.removePrefix("drawable/").removeSuffix(".png"))
+            path.startsWith("maps/") && path.endsWith("_map.png") && originalResourcePath(path) == path -> asset(path)
+            else -> error("不支持的移动界面资源 $source")
+        }
+    }
+
+    /** 将当前页面绑定到新上下文，旧输入框的回调与触摸状态同时失效。 */
     fun bind(handle: Long) {
+        width = host.width.coerceAtLeast(1)
+        height = host.height.coerceAtLeast(1)
+        density = host.density
+        native = handle
+        loadDocument()
+    }
+
+    private fun loadDocument() {
         // 旧系统输入框不能改写重建后的页面，保存命令仍按原页面交付结果。
         inputGeneration++
         pressed = false
-        native = handle
         pending.clear()
         down = null
-        RmlNative.loadDocumentPath(handle, "rw-mobile/menu.rml")
+        RmlNative.loadDocumentPath(native, "rw-mobile/menu.rml")
         dirty = true
     }
 
+    /** libRocket 在读入样式时将相对单位换算为像素，视口变化后需要重新解析。 */
+    fun resize(width: Int, height: Int, density: Float) {
+        val changed = width != this.width || height != this.height || density != this.density
+        this.width = width
+        this.height = height
+        this.density = density
+        RmlNative.resize(native, width, height, density)
+        if (libRocket && changed) {
+            loadDocument()
+        } else if (changed && help > 0) {
+            dirty = true
+        }
+    }
+
+    /** 跟随房间与对局状态切页，保留失败重试所需的表单。 */
     fun snapshot(next: GameSnapshot) {
         if (next.phase != state.phase) {
             // 入房握手仍属于大厅。连接失败时保留地址和拒绝原因，允许直接重试。
@@ -110,8 +147,10 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
         state = next
     }
 
+    /** 取消尚未投递的页面回调并清除临时密码。 */
     fun close() { pageGeneration++; password = "" }
 
+    /** 显示来自宿主的通知、错误及房间聊天。 */
     fun event(event: GameEvent) {
         when (event) {
             is GameEvent.Error -> show(event.message)
@@ -127,10 +166,12 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
         return actions.lastIndex
     }
 
+    /** 仅在 JNI 返回后执行页面动作，避免更新正在分发事件的文档。 */
     fun enqueue(id: String) {
         pending.addLast(actions[id.removePrefix("script:").toInt()])
     }
 
+    /** 处理有效动作，按需重新生成当前页面与消息层。 */
     fun update() {
         // 原生回调栈返回后再修改 DOM，切页时丢弃上页残留的触摸和动作。
         while (pending.isNotEmpty() && !dirty) pending.removeFirst().invoke()
@@ -210,10 +251,13 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
 
     private fun layout(): String = buildString {
         if (help > 0) {
-            append("""<div class="guide" style="decorator: image(drawable/help$help.png contain);" onclick="${action {
+            // 1.15 的四张帮助图均为 800×480。直接使用图片元素，避免旧引擎忽略行内装饰器。
+            val imageWidth = minOf(width, height * 5 / 3)
+            val top = (height - imageWidth * 3 / 5) / 2
+            append("""<div class="guide" onclick="${action {
                 help = (help + 1) % 5
                 dirty = true
-            }}"/>""")
+            }}"><img src="drawable/help$help.png" style="width: ${imageWidth}px; margin-top: ${top}px;"/></div>""")
         } else if (page == MAIN_MENU) {
             append("""<div class="screen scroll"><div class="version">v1.15</div><img class="logo" src="drawable/title.png"/>""")
             append(button(text("front.singlePlayer"), "button primary") { open(SINGLE_PLAYER) })
@@ -578,9 +622,10 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
         return """$label　<span class="value">${escapeRml(display)}$indicator</span>"""
     }
 
+    /** 处理返回键、主触点和滚动。游戏运行期间交由宿主处理。 */
     fun input(event: UiInput): Boolean {
         val backKey = event is UiInput.KeyDown && event.keyCode in listOf(Input.Keys.BACK, Input.Keys.ESCAPE)
-        if (state.phase == GamePhase.PLAYING) return false
+        if (playing) return false
         if (saving) return true
         when {
             backKey -> back()
@@ -631,7 +676,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
         val dx = abs(event.x - start.x)
         val dy = abs(event.y - start.y)
         if (!sliding && !scrolling) {
-            if (maxOf(dx, dy) < 8 * host.density) return
+            if (maxOf(dx, dy) < 8 * density) return
             sliding = page == SETTINGS && choiceStart == null && dx > dy
             scrolling = !sliding
             if (sliding) press()
@@ -644,7 +689,7 @@ internal class AndroidMenu(private val client: GameClient, private val host: UiH
         if (sliding) RmlNative.pointerMove(native, event.x, event.y)
         else {
             // RmlUi 的 Context::ProcessMouseWheel 每单位滚动 80dp。
-            RmlNative.scroll(native, 0f, (lastY - event.y) / (80f * host.density))
+            RmlNative.scroll(native, 0f, (lastY - event.y) / (80f * density))
             lastY = event.y
         }
     }

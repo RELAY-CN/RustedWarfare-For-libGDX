@@ -65,7 +65,7 @@ adb shell am start -n com.corrodinggames.rts.relaycn.libgdx/kim.der.relaycn.rwgd
 
 ## Android
 
-Android 构建使用 1.15 原版 APK、从该 APK 提取并转换的游戏类 JAR、Android SDK Platform 35 和 Build Tools 35.0.0。APK 用于资源处理和组包，游戏类 JAR 提供编译接口。独立 RmlUi 插件还需要 NDK r28c、CMake 3.24 或更高版本和 Ninja，以构建四种 ABI 的 JNI 库。
+Android 构建使用 1.15 原版 APK、从该 APK 提取并转换的游戏类 JAR、Android SDK Platform 35 和 Build Tools 35.0.0。APK 用于资源处理和组包，游戏类 JAR 提供编译接口。独立的 RmlUi 和 libRocket 插件还需要 NDK r28c、CMake 3.24 或更高版本和 Ninja，以构建四种 ABI 的 JNI 库。
 
 | 参数 | 用途 |
 | --- | --- |
@@ -78,6 +78,7 @@ Android 构建使用 1.15 原版 APK、从该 APK 提取并转换的游戏类 JA
 | `cmakeExecutable` | CMake 可执行文件路径，默认 `cmake` |
 | `ninjaExecutable` | Ninja 可执行文件路径；省略时由 CMake 查找 |
 | `rmluiSourceDir` | 可选，本地 RmlUi 6.3 源码；省略时从固定 Git 修订取得 |
+| `libRocketSourceDir` | 可选，本地 libRocket 源码目录，修订为 `c4384c71f63dc6d1ee3c9726daa637c158b0c3e0` |
 | `freetypeSourceDir` | 可选，本地 FreeType 2.14.3 源码；省略时下载并核验源码归档 |
 
 ```shell
@@ -102,13 +103,13 @@ gradle :Android:bundleDebug "-PoriginalAndroidJar=/games/android-1.15.jar" "-Por
 | --- | --- |
 | `game-all.jar` | 游戏与五种内嵌 UI，自动选择本机 JNI |
 | `desktop-modular.zip` | `game-lib.jar` 与 `plugins/` 下五个可独立替换的 UI JAR |
-| `android.zip` | 已签名游戏 APK 与四个可独立安装的 UI APK |
+| `android.zip` | 已签名游戏 APK 与五个可独立安装的 UI APK |
 
 桌面包需要 Java 17+ 及原版素材。RmlUi 与 libRocket 自带所需 FreeType，libRocket 支持 Windows x86/x64 和 Linux x64。桌面汇总结束后，无论成败，`cleanup-staging` 都会清理当次运行的 `_stage-*` 中间包。独立的 Desktop-LwJGL3 工作流将其发行 JAR 归入一个 ZIP。
 
 每次 **libGDX** 工作流都构建 Android 游戏与插件，从 [All-Res-Files 的 Android 1.15 Release](https://github.com/RELAY-CN/All-Res-Files/releases/tag/android-1.15) 下载 `1.15.apk` 和 `1.15.jar` 到根目录 `dependence/`，分别核对固定 SHA-256。两者是同一份 1.15 APK 及其转换 JAR，本地构建也可将这两个路径传给 `originalApk` 和 `originalAndroidJar`。下载文件不纳入 Git。
 
-工作流安装 SDK 35、NDK r28c 和 Ninja，运行 Android 检查；游戏与支持 Android 的插件使用同一正式签名。原版 libRocket 当前只提供桌面插件。
+工作流安装 SDK 35、NDK r28c 和 Ninja，运行 Android 检查；游戏与五个界面插件使用同一正式签名。`libRocket.apk` 在移动端使用独立的 `librw_librocket.so`。
 
 正式签名读取 JSON secret `RELAYCN_GITHUBACTION` 的 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`。根目录 `scripts/prepare-signing.py` 将密钥放入 runner 临时目录，密码通过环境变量传给签名工具。`bundleRelease` 生成正式 APK，`bundleDebug` 保留本地调试用途。插件配置页支持 Android 12+ 动态色，选择结果返回宿主。
 

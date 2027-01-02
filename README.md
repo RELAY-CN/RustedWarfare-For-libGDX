@@ -10,7 +10,7 @@
 | 桌面独立插件 | `desktop-modular.zip` | 解压到游戏目录副本，保持 `plugins/` 与 `game-lib.jar` 同级，运行 `java -jar game-lib.jar`。 |
 | Android | `android.zip` | 安装游戏 APK，在启动页导入界面 APK，或选择已安装的插件应用。 |
 
-macOS 启动时在 `-jar` 前加 `-XstartOnFirstThread`。桌面和 Android 均提供 RmlUi、Material、HIG 和 Fluent。libRocket 目前支持 Windows x86/x64 和 Linux x64。
+macOS 启动时在 `-jar` 前加 `-XstartOnFirstThread`。Android 提供 RmlUi、libRocket、Material、HIG 和 Fluent 五个独立界面 APK。桌面上的 libRocket 依赖原版 `rocketConnector`，支持 Windows x86/x64 和 Linux x64。
 
 ## 运行画面
 

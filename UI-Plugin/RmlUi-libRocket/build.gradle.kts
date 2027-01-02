@@ -58,3 +58,13 @@ tasks.register<JavaExec>("verifyOriginalNative") {
     mainClass = "kim.der.relaycn.rwgdx.originalrml.OriginalNativeCheck"
     args(rootProject.file(original.get()))
 }
+
+// 在桌面进程加载与 APK 同源码的 libRocket 桥，复用移动菜单的命中和生命周期检查。
+tasks.register<JavaExec>("verifyMobileRocket") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "kim.der.relaycn.rwgdx.originalrml.OriginalNativeCheck"
+    args(rootProject.file(original.get()), "--librocket")
+    val library = providers.gradleProperty("mobileRocketLibrary")
+    doFirst { systemProperty("rw.rmlui.library", rootProject.file(library.get()).absolutePath) }
+}

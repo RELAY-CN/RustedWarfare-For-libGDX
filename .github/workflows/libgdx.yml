@@ -303,6 +303,8 @@ jobs:
 
   android:
     runs-on: ubuntu-24.04
+    env:
+      ANDROID_UI_PLUGINS: libRocket RmlUi-libRocket MaterialDesign HumanInterfaceGuidelines FluentDesign
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -334,9 +336,9 @@ jobs:
         env:
           SIGNING_JSON: ${{ secrets.RELAYCN_GITHUBACTION }}
         run: |
-          python3 scripts/prepare-signing.py -- gradle --no-daemon \
-            :UI-Plugin:RmlUi-libRocket:bundleRelease :UI-Plugin:MaterialDesign:bundleRelease \
-            :UI-Plugin:HumanInterfaceGuidelines:bundleRelease :UI-Plugin:FluentDesign:bundleRelease \
+          tasks=()
+          for plugin in $ANDROID_UI_PLUGINS; do tasks+=(":UI-Plugin:$plugin:bundleRelease"); done
+          python3 scripts/prepare-signing.py -- gradle --no-daemon "${tasks[@]}" \
             "-PandroidNdk=$ANDROID_HOME/ndk/28.2.13676358" --stacktrace
       - name: Build and sign Android game
         env:
@@ -348,17 +350,19 @@ jobs:
             "-PandroidNdk=$ANDROID_HOME/ndk/28.2.13676358" --stacktrace
       - name: Check Android plugin linkage
         run: |
-          python3 scripts/check-android-plugin-linkage.py Android/build/outputs/rusted-warfare-libgdx.apk \
-            UI-Plugin/RmlUi-libRocket/build/outputs/RmlUi-libRocket.apk UI-Plugin/MaterialDesign/build/outputs/MaterialDesign.apk \
-            UI-Plugin/HumanInterfaceGuidelines/build/outputs/HumanInterfaceGuidelines.apk UI-Plugin/FluentDesign/build/outputs/FluentDesign.apk
+          apks=()
+          for plugin in $ANDROID_UI_PLUGINS; do apks+=("UI-Plugin/$plugin/build/outputs/$plugin.apk"); done
+          python3 scripts/check-android-plugin-linkage.py Android/build/outputs/rusted-warfare-libgdx.apk "${apks[@]}"
       - name: Assemble Android download
         run: |
           python3 - <<'PY'
+          import os
           from pathlib import Path
           from zipfile import ZipFile, ZIP_DEFLATED
           with ZipFile('android.zip', 'w', ZIP_DEFLATED) as archive:
-              for plugin in ('RmlUi-libRocket', 'MaterialDesign', 'HumanInterfaceGuidelines', 'FluentDesign'):
-                  archive.write(Path('UI-Plugin') / plugin / 'build/outputs' / f'{plugin}.apk', f'plugins/{plugin}.apk')
+              for plugin in os.environ['ANDROID_UI_PLUGINS'].split():
+                  apk = Path('UI-Plugin') / plugin / 'build/outputs' / f'{plugin}.apk'
+                  archive.write(apk, f'plugins/{apk.name}')
               game = Path('Android/build/outputs/rusted-warfare-libgdx.apk')
               archive.write(game, game.name)
           PY
@@ -369,4 +373,4 @@ jobs:
           if-no-files-found: error
       - name: Describe Android download
         run: |
-          echo 'android.zip contains the signed game APK and four independently installable UI plugin APKs.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'android.zip contains the signed game APK and five independently installable UI plugin APKs.' >> "$GITHUB_STEP_SUMMARY"

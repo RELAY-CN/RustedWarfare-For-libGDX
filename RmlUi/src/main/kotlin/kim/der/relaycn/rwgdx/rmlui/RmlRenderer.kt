@@ -12,6 +12,7 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.utils.BufferUtils
+import kim.der.relaycn.rwgdx.graphics.GameFonts
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -22,6 +23,9 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
     private val images = linkedMapOf<Long, Image>()
     private var sequence = 1L
     private var closed = false
+    /** 当前渲染线程的文档句柄，创建前和关闭后为零。 */
+    var handle = 0L
+        private set
     private var width = 1
     private var height = 1
     private val projection = Matrix4()
@@ -61,6 +65,24 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
     init {
         check(shader.isCompiled) { "RmlUi shader compilation failed: ${shader.log}" }
         white = generateTexture(byteArrayOf(-1, -1, -1, -1), 1, 1)
+    }
+
+    /** 为当前 Surface 创建原生文档上下文。首次尺寸通知可能晚于挂接。 */
+    fun createContext(width: Int, height: Int, density: Float) {
+        check(!closed && handle == 0L)
+        resize(width.coerceAtLeast(1), height.coerceAtLeast(1))
+        handle = RmlNative.create(this, GameFonts.resolve().readBytes(), this.width, this.height, density)
+    }
+
+    /** 绘制文档并在回调失败时恢复游戏 GL 状态。 */
+    fun draw() {
+        check(handle != 0L)
+        begin()
+        try {
+            RmlNative.render(handle)
+        } finally {
+            end()
+        }
     }
 
     /** 按正的逻辑宽高重建左上角为原点的正交投影。 */
@@ -281,13 +303,19 @@ class RmlRenderer(private val resourceReader: ((String) -> ByteArray)? = null, p
     /** 通过 libGDX 输入接口请求切换屏幕键盘。 */
     override fun keyboard(visible: Boolean) { Gdx.input.setOnscreenKeyboardVisible(visible) }
 
-    /** 释放仍持有的网格、纹理、像素与着色器。重复调用直接返回。 */
+    /** 先让原生文档释放所持句柄，再释放剩余的网格、纹理、像素与着色器。 */
     override fun close() {
         if (closed) return
         closed = true
-        geometry.values.flatten().forEach { it.dispose() }; geometry.clear()
-        images.values.forEach { try { it.texture.dispose() } finally { it.pixels.dispose() } }; images.clear()
-        shader.dispose()
+        val previous = handle
+        handle = 0L
+        try {
+            if (previous != 0L) RmlNative.destroy(previous)
+        } finally {
+            geometry.values.flatten().forEach { it.dispose() }; geometry.clear()
+            images.values.forEach { try { it.texture.dispose() } finally { it.pixels.dispose() } }; images.clear()
+            shader.dispose()
+        }
     }
 
     private companion object { const val MAX_VERTICES = 65_535; const val MAX_INDICES = 196_605 }

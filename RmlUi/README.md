@@ -1,6 +1,6 @@
 # RmlUi
 
-RmlUi 与 libGDX 之间的渲染和 JNI 桥，传递几何、纹理、裁剪、输入、文档事件和 DOM 操作。原版文档 UI 由独立的 RmlUi-libRocket 插件提供，本模块作为其渲染库使用。
+RmlUi 与 libGDX 之间的渲染和 JNI 桥，传递几何、纹理、裁剪、输入、文档事件和 DOM 操作。两个 Android 原版界面插件共用[触控菜单](src/main/kotlin/kim/der/relaycn/rwgdx/originalrml/AndroidMenu.kt)和[移动文档](src/main/resources/rw-mobile/)，各自打包所需的类、资源与原生库。
 
 [项目概览](../README.md) · [原版文档插件](../UI-Plugin/RmlUi-libRocket/README.md) · [原生构建](../docs/build.md#选择界面)
 
@@ -8,7 +8,7 @@ RmlUi 与 libGDX 之间的渲染和 JNI 桥，传递几何、纹理、裁剪、�
 
 ## 代码与线程边界
 
-`src/main/kotlin/kim/der/relaycn/rwgdx/rmlui/` 下的 `RmlNative` 声明 JNI 方法，`RmlRenderer` 提交绘图，`RmlCallbacks` 接收原生回调。原生实现位于 `Native/`，使用 C++17 和 RmlUi Core。
+`src/main/kotlin/kim/der/relaycn/rwgdx/rmlui/` 下的 `RmlNative` 声明 JNI 方法，`RmlRenderer` 管理文档句柄与绘图资源，`RmlCallbacks` 接收原生回调。`Native/RmlBridge.cpp` 使用 C++17，默认链接 RmlUi Core。Android 的 libRocket 插件编译同一份 JNI 源码，使用自己的[引用计数与几何适配](../UI-Plugin/libRocket/Native/RocketMobile.h)。
 
 JNI 只传值与资源句柄，调用限定在同一渲染线程。脚本事件在 JNI 返回后执行，以避免原生上下文重入与销毁冲突。
 

@@ -10,8 +10,8 @@ object RmlNative {
         val path = System.getProperty("rw.rmlui.library")
         when {
             path != null -> System.load(path)
-            System.getProperty("java.vm.name").contains("Dalvik", ignoreCase = true) -> System.loadLibrary("rw_rmlui")
-            else -> {
+            // Android 由已选插件加载自己的 JNI 库，同一套方法分别绑定到两个独立 APK。
+            !System.getProperty("java.vm.name").equals("Dalvik", ignoreCase = true) -> {
                 val platform = when (val current = PluginDeclaration.currentPlatform()) {
                     "windows-x86" -> "win-x86"
                     "windows-x86_64" -> "win-x64"

@@ -15,6 +15,43 @@ import javax.imageio.ImageIO
 
 /** 用实际 JNI 的文档、表单和事件分发运行原版页面，不要求测试机具备 GL 窗口。 */
 object OriginalNativeCheck {
+    private fun verifyRocketFonts(root: File, callbacks: RmlCallbacks) {
+        val textures = mutableSetOf<Long>()
+        val probe = object : RmlCallbacks by callbacks {
+            override fun readFile(path: String) = """
+                <rml><head><style>
+                body { width: 100%; height: 100%; font-family: Droid Sans Fallback; font-size: 16px; }
+                div { display: block; }
+                </style></head><body><div id="message"/></body></rml>
+            """.trimIndent().toByteArray()
+
+            override fun generateTexture(rgba: ByteArray, width: Int, height: Int): Long =
+                callbacks.generateTexture(rgba, width, height).also { check(textures.add(it)) }
+
+            override fun releaseTexture(handle: Long) {
+                check(textures.remove(handle))
+                callbacks.releaseTexture(handle)
+            }
+        }
+        val font = File(root, "font/DroidSansFallback.ttf").readBytes()
+        // 交替使用新汉字，旧字符集的图集最多保留到下一次布局。第二轮还会复用同一进程的字体注册表。
+        repeat(2) {
+            val handle = RmlNative.create(probe, font, 640, 480, 0.75f)
+            try {
+                RmlNative.loadDocumentPath(handle, "rw-mobile/menu.rml")
+                repeat(40) { index ->
+                    RmlNative.setInnerRml(handle, "message", "<div>联机玩家${'一' + index}</div>")
+                    RmlNative.render(handle)
+                    RmlNative.render(handle)
+                    check(textures.size in 1..2) { "第 ${index + 1} 条消息后有 ${textures.size} 张字形图集" }
+                }
+            } finally {
+                RmlNative.destroy(handle)
+            }
+            check(textures.isEmpty()) { "文档关闭后仍持有字形纹理" }
+        }
+    }
+
     private fun verifyInGameMenu(host: UiHost) {
         val commands = mutableListOf<GameCommand>()
         val messages = mutableListOf<String>()
@@ -121,8 +158,11 @@ object OriginalNativeCheck {
     }
 
     @JvmStatic fun main(args: Array<String>) {
-        val root = File(args.single())
-        OriginalFontCheck.verify(root)
+        val root = File(args.first())
+        val libRocket = args.getOrNull(1) == "--librocket"
+        if (!libRocket) {
+            OriginalFontCheck.verify(root)
+        }
         val translations = Properties()
         for (locale in listOf("", "_zh_cn")) {
             File(root, "assets/translations/Strings$locale.properties").reader().use { translations.load(it) }
@@ -281,178 +321,180 @@ object OriginalNativeCheck {
             }
             println("$page drew ${drawn.take(5)}")
         }
-        handle = RmlNative.create(callbacks, File(root, "font/DroidSansFallback.ttf").readBytes(), host.width, host.height, host.density)
-        try {
-            loadOriginalFonts(handle)
-            open("mainMenu")
-            check("res/drawable/title.png" in drawn)
-            open("singleplayer")
-            open("levelSelect", "maps/normal")
-            check(maps.isNotEmpty() && maps.all { it.name in dom.getInnerRml("mapHolder").orEmpty() })
-            check(drawn.any { it.startsWith("maps/normal/") })
-            // 地图进入 DOM 并不代表用户能点到它。实际命中第一张缩略图并进入关卡设置。
-            RmlNative.pointerMove(handle, 200, 180)
-            RmlNative.pointerButton(handle, 0, true)
-            RmlNative.pointerButton(handle, 0, false)
-            check(events.firstOrNull()?.contains("levelOptions.rml") == true) { "800x600 地图不可点击: $events" }
-            while (events.isNotEmpty()) interpreter.execute(events.removeFirst())
-            check(interpreter.evaluate("mode") == "maps/normal/${maps.first().name}")
-            open("mods")
-            check("模组 A" in dom.getInnerRml("modList").orEmpty())
-            check(dom.getAttribute("mod-0", "checked") != null)
-            open("settingsPlaceholder")
-            check(dom.getAttribute("showUnitWaypoints", "checked") != null)
-            check(dom.getInnerRml("showUnitWaypoints").isNullOrEmpty()) { "标签会覆盖复选框" }
-            check(dom.getAttribute("showHp", "checked") == null)
-            check(dom.getAttribute(uiSetting.id, "value") == "rmlui")
-            dom.setAttribute(uiSetting.id, "value", "material")
-            check(boxes.keys == setOf(60, 90)) { "缺少复选框图像 $boxes" }
-            val (x, y) = boxes.getValue(90)
-            RmlNative.pointerMove(handle, x, y)
-            RmlNative.pointerButton(handle, 0, true)
-            RmlNative.pointerButton(handle, 0, false)
-            interpreter.execute("saveSettings()")
-            check(commands.single() == GameCommand.ApplySettings(mapOf("showUnitWaypoints" to "false", "showHp" to "false",
-                uiSetting.id to "material"))) { "$boxes $commands" }
-            open("settingsKeyBinding")
-            check(dom.getInnerRml("key-0-0") == "W")
-            val select = checkNotNull(dom.getAttribute("key-0-0", "onclick"))
-            interpreter.execute(select)
-            check(bindings.keyDown(Input.Keys.ESCAPE) && requests.isEmpty())
-            check(dom.getInnerRml("key-0-0") == "W")
-            interpreter.execute(select)
-            check(bindings.keyDown(Input.Keys.FORWARD_DEL))
-            check(requests.single() == GameContentRequest.BindKey("up", 0, null))
-            open("sandboxOptions", sandbox)
-            check(interpreter.evaluate("mode") == sandbox) { "打开沙盒时不应自动切到选图页" }
-            interpreter.execute("showSandboxMapSelect()")
-            while (events.isNotEmpty()) interpreter.execute(events.removeFirst())
-            check("sandboxOptions.rml" in dom.getInnerRml("mapHolder").orEmpty())
-            open("sandboxOptions", sandbox)
-            interpreter.execute("loadConfigAndStartNewSandbox(mode)")
-            check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions())) { requests.last() }
-            dom.setAttribute("numberOfAIs", "value", "0")
-            interpreter.execute("loadConfigAndStartNewSandbox(mode)")
-            check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions(0))) { requests.last() }
-            sandboxDefaults = SkirmishOptions(9, 4)
-            open("sandboxOptions", sandbox)
-            interpreter.execute("loadConfigAndStartNewSandbox(mode)")
-            check(requests.last() == GameContentRequest.StartScenario("editor", 0, sandboxDefaults)) { requests.last() }
-            dom.setAttribute("aiTeams", "value", "5")
-            interpreter.execute("loadConfigAndStartNewSandbox(mode)")
-            check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions(9, 0, false))) { requests.last() }
-            sandboxDefaults = SkirmishOptions()
-            open("levelOptions", sandbox)
-            check(dom.getAttribute("numberOfAIs", "disabled") == null && dom.getAttribute("aiTeams", "disabled") == null)
-            dom.setAttribute("numberOfAIs", "value", "6")
-            dom.setAttribute("aiTeams", "value", "3")
-            interpreter.execute("loadConfigAndStartNew(mode)")
-            check(requests.last() == GameContentRequest.StartScenario("play", 0, SkirmishOptions(6, 2))) { requests.last() }
-            open("multiplayerLobby")
-            check(dom.getAttribute("refreshButton", "disabled") != null)
-            directory = true
-            open("multiplayerLobby")
-            val refresh = checkNotNull(dom.getAttribute("refreshButton", "onclick"))
-            interpreter.execute(refresh)
-            check(requests.count { it == GameContentRequest.RefreshServers } == 1)
-            val oldRefresh = checkNotNull(refreshResult)
-            open("mainMenu")
-            oldRefresh(GameContentResult.Success)
-            multiplayer.update()
-            open("multiplayerLobby")
-            checkNotNull(refreshResult)(GameContentResult.Rejected("目录<离线>"))
-            multiplayer.update()
-            check("离线" in dom.getInnerRml("serverListData").orEmpty())
-            interpreter.execute(refresh)
-            multiplayer.message("服务器断开连接<b>测试</b>", failure = true)
-            checkNotNull(refreshResult)(GameContentResult.Success)
-            multiplayer.update()
-            val notice = dom.getInnerRml("lobbyMessage").orEmpty()
-            check("服务器断开连接" in notice && "<b>" !in notice) { "目录刷新覆盖了断线提示或解析了外部标记：$notice" }
-            val rows = checkNotNull(dom.getInnerRml("serverListData"))
-            check("mp.server(0)" in rows && "mp.server(1)" !in rows && "<b>" !in rows && "1/4" in rows) { rows }
-            dom.setAttribute("username", "value", " Desktop ")
-            interpreter.execute("mp.server(2)")
-            check(commands.last() == GameCommand.JoinServer(hidden.address, "Desktop"))
-            interpreter.execute("mp.server(0)")
-            check(server.address == dom.getAttribute("joinAddress", "value"))
-            dom.setAttribute("joinPassword", "value", "discard")
-            check(multiplayer.key(true))
-            interpreter.execute("directJoinPopup()")
-            check(dom.getAttribute("joinPassword", "value").isNullOrEmpty())
-            dom.setAttribute("joinAddress", "value", "localhost:5123")
-            dom.setAttribute("joinPassword", "value", "test")
-            interpreter.execute("joinServer(getValueById('joinAddress'))")
-            check(commands.last() == GameCommand.JoinServer("localhost:5123", "Desktop", "test"))
-            connecting = true
-            check(multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.MENU, GamePhase.CONNECTING) == null)
-            check("cancelJoin()" in dom.getInnerRml("mpDialog").orEmpty())
-            check(multiplayer.key(true) && commands.last() == GameCommand.CancelJoin)
-            connecting = false
-            check(multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.CONNECTING, GamePhase.MENU) == null)
-            check(dom.getAttribute("joinAddress", "value") == "localhost:5123")
-            check(dom.getAttribute("joinPassword", "value").isNullOrEmpty())
-            check(multiplayer.key(false) && commands.last() == GameCommand.JoinServer("localhost:5123", "Desktop"))
-            multiplayer.onEvent(GamePhase.CONNECTING, GameEvent.Error("连接失败"))
-            multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.CONNECTING, GamePhase.MENU)
-            check("连接失败" in dom.getInnerRml("mpError").orEmpty())
-            check(dom.getAttribute("joinAddress", "value") == "localhost:5123")
-            interpreter.execute("closePopup(); createAndShowPopup('multiplayerLobby_hostgame.rml', null, 'Host game')")
-            dom.setAttribute("password", "value", "test")
-            interpreter.execute(checkNotNull(dom.getAttribute("button_private", "onclick")))
-            check(commands.last() == GameCommand.HostRoom("Desktop", "test", false, false))
-            room = RoomSnapshot(true, RoomOptions(sandbox, startingCredits = 4, noNukes = true),
-                listOf(PlayerSnapshot(1, "<b>Test</b>", 1, true, false)), true)
-            check(multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.MENU, GamePhase.ROOM) == "battleroom.rml")
-            open("battleroom")
-            check("mp.multiplayerStart" in dom.getInnerRml("roomActions").orEmpty())
-            check("<b>" !in dom.getInnerRml("tableListData").orEmpty())
-            interpreter.execute("mp.gameOptionsGet()")
-            RmlNative.render(handle)
-            check(dom.getAttribute("startingCredits", "value") == "4")
-            dom.setAttribute("fogMode", "value", "1")
-            interpreter.execute(checkNotNull(dom.getAttribute("button_apply", "onclick")))
-            check(commands.last() == GameCommand.ConfigureRoom(room.options.copy(fog = 1))) { commands.last() }
-            val previous = room
-            room = room.copy(options = room.options.copy(startingUnits = 101, incomeMultiplier = 1.25f))
-            interpreter.execute("mp.gameOptionsGet()")
-            RmlNative.render(handle)
-            interpreter.execute(checkNotNull(dom.getAttribute("button_apply", "onclick")))
-            check(commands.last() == GameCommand.ConfigureRoom(room.options)) { "不能覆盖已有自定义规则 ${commands.last()}" }
-            room = previous
-            interpreter.execute("mp.showPlayerConfigForSelf()")
-            dom.setAttribute("playerTeam", "value", "-3")
-            interpreter.execute("mp.team(1)")
-            check(commands.last() == GameCommand.SetPlayerTeam(1, -3, true))
-            dom.setAttribute("chatMessageInline", "value", "Ready")
-            multiplayer.onEvent(GamePhase.ROOM, GameEvent.Chat(1, "访客", "<button onclick='exit()'>中文首句</button>"))
-            val chat = dom.getInnerRml("chatLogHistory").orEmpty()
-            check("访客" in chat && "中文首句" in chat && "<button" !in chat)
-            check(multiplayer.key(false) && commands.last() == GameCommand.SendChat("Ready"))
-            interpreter.execute("mp.showMapSelect(); mp.map(0); mp.multiplayerStart()")
-            check(commands.takeLast(2) == listOf(GameCommand.ConfigureRoom(room.options), GameCommand.StartGame))
-            room = room.copy(localIsHost = false, canStart = false)
-            check(multiplayer.onSnapshot("gui/battleroom.rml", GamePhase.ROOM, GamePhase.ROOM) == null)
-            check("mp.multiplayerStart" !in dom.getInnerRml("roomActions").orEmpty())
-            val beforeLeave = commands.size
-            check(multiplayer.key(true) && commands.size == beforeLeave)
-            check("mp.disconnect()" in dom.getInnerRml("mpDialog").orEmpty())
-            check(multiplayer.key(true) && commands.size == beforeLeave)
-            check(dom.getInnerRml("mpDialog").isNullOrBlank())
-            interpreter.execute("mp.multiplayerBackPrompt(); mp.disconnect()")
-            check(commands.size == beforeLeave + 1 && commands.last() == GameCommand.LeaveGame())
-            room = null
-            check(multiplayer.onSnapshot("gui/battleroom.rml", GamePhase.ROOM, GamePhase.MENU) == "multiplayerLobby.rml")
-            check(multiplayer.onSnapshot("gui/battleroom.rml", GamePhase.PLAYING, GamePhase.MENU) == "mainMenu.rml")
-            directory = false
-            connecting = true
-            open("multiplayerLobby")
-            check("cancelJoin()" in dom.getInnerRml("mpDialog").orEmpty())
-            check(multiplayer.key(true) && commands.last() == GameCommand.CancelJoin)
-            connecting = false
-            check(errors.isEmpty()) { errors.size }
-            println("PASS: original RmlUi documents, ${maps.size} campaign maps, thumbnails, mods, checkbox input, key bindings and lobby")
-        } finally { RmlNative.destroy(handle) }
+        if (!libRocket) {
+            handle = RmlNative.create(callbacks, File(root, "font/DroidSansFallback.ttf").readBytes(), host.width, host.height, host.density)
+            try {
+                loadOriginalFonts(handle)
+                open("mainMenu")
+                check("res/drawable/title.png" in drawn)
+                open("singleplayer")
+                open("levelSelect", "maps/normal")
+                check(maps.isNotEmpty() && maps.all { it.name in dom.getInnerRml("mapHolder").orEmpty() })
+                check(drawn.any { it.startsWith("maps/normal/") })
+                // 地图进入 DOM 并不代表用户能点到它。实际命中第一张缩略图并进入关卡设置。
+                RmlNative.pointerMove(handle, 200, 180)
+                RmlNative.pointerButton(handle, 0, true)
+                RmlNative.pointerButton(handle, 0, false)
+                check(events.firstOrNull()?.contains("levelOptions.rml") == true) { "800x600 地图不可点击: $events" }
+                while (events.isNotEmpty()) interpreter.execute(events.removeFirst())
+                check(interpreter.evaluate("mode") == "maps/normal/${maps.first().name}")
+                open("mods")
+                check("模组 A" in dom.getInnerRml("modList").orEmpty())
+                check(dom.getAttribute("mod-0", "checked") != null)
+                open("settingsPlaceholder")
+                check(dom.getAttribute("showUnitWaypoints", "checked") != null)
+                check(dom.getInnerRml("showUnitWaypoints").isNullOrEmpty()) { "标签会覆盖复选框" }
+                check(dom.getAttribute("showHp", "checked") == null)
+                check(dom.getAttribute(uiSetting.id, "value") == "rmlui")
+                dom.setAttribute(uiSetting.id, "value", "material")
+                check(boxes.keys == setOf(60, 90)) { "缺少复选框图像 $boxes" }
+                val (x, y) = boxes.getValue(90)
+                RmlNative.pointerMove(handle, x, y)
+                RmlNative.pointerButton(handle, 0, true)
+                RmlNative.pointerButton(handle, 0, false)
+                interpreter.execute("saveSettings()")
+                check(commands.single() == GameCommand.ApplySettings(mapOf("showUnitWaypoints" to "false", "showHp" to "false",
+                    uiSetting.id to "material"))) { "$boxes $commands" }
+                open("settingsKeyBinding")
+                check(dom.getInnerRml("key-0-0") == "W")
+                val select = checkNotNull(dom.getAttribute("key-0-0", "onclick"))
+                interpreter.execute(select)
+                check(bindings.keyDown(Input.Keys.ESCAPE) && requests.isEmpty())
+                check(dom.getInnerRml("key-0-0") == "W")
+                interpreter.execute(select)
+                check(bindings.keyDown(Input.Keys.FORWARD_DEL))
+                check(requests.single() == GameContentRequest.BindKey("up", 0, null))
+                open("sandboxOptions", sandbox)
+                check(interpreter.evaluate("mode") == sandbox) { "打开沙盒时不应自动切到选图页" }
+                interpreter.execute("showSandboxMapSelect()")
+                while (events.isNotEmpty()) interpreter.execute(events.removeFirst())
+                check("sandboxOptions.rml" in dom.getInnerRml("mapHolder").orEmpty())
+                open("sandboxOptions", sandbox)
+                interpreter.execute("loadConfigAndStartNewSandbox(mode)")
+                check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions())) { requests.last() }
+                dom.setAttribute("numberOfAIs", "value", "0")
+                interpreter.execute("loadConfigAndStartNewSandbox(mode)")
+                check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions(0))) { requests.last() }
+                sandboxDefaults = SkirmishOptions(9, 4)
+                open("sandboxOptions", sandbox)
+                interpreter.execute("loadConfigAndStartNewSandbox(mode)")
+                check(requests.last() == GameContentRequest.StartScenario("editor", 0, sandboxDefaults)) { requests.last() }
+                dom.setAttribute("aiTeams", "value", "5")
+                interpreter.execute("loadConfigAndStartNewSandbox(mode)")
+                check(requests.last() == GameContentRequest.StartScenario("editor", 0, SkirmishOptions(9, 0, false))) { requests.last() }
+                sandboxDefaults = SkirmishOptions()
+                open("levelOptions", sandbox)
+                check(dom.getAttribute("numberOfAIs", "disabled") == null && dom.getAttribute("aiTeams", "disabled") == null)
+                dom.setAttribute("numberOfAIs", "value", "6")
+                dom.setAttribute("aiTeams", "value", "3")
+                interpreter.execute("loadConfigAndStartNew(mode)")
+                check(requests.last() == GameContentRequest.StartScenario("play", 0, SkirmishOptions(6, 2))) { requests.last() }
+                open("multiplayerLobby")
+                check(dom.getAttribute("refreshButton", "disabled") != null)
+                directory = true
+                open("multiplayerLobby")
+                val refresh = checkNotNull(dom.getAttribute("refreshButton", "onclick"))
+                interpreter.execute(refresh)
+                check(requests.count { it == GameContentRequest.RefreshServers } == 1)
+                val oldRefresh = checkNotNull(refreshResult)
+                open("mainMenu")
+                oldRefresh(GameContentResult.Success)
+                multiplayer.update()
+                open("multiplayerLobby")
+                checkNotNull(refreshResult)(GameContentResult.Rejected("目录<离线>"))
+                multiplayer.update()
+                check("离线" in dom.getInnerRml("serverListData").orEmpty())
+                interpreter.execute(refresh)
+                multiplayer.message("服务器断开连接<b>测试</b>", failure = true)
+                checkNotNull(refreshResult)(GameContentResult.Success)
+                multiplayer.update()
+                val notice = dom.getInnerRml("lobbyMessage").orEmpty()
+                check("服务器断开连接" in notice && "<b>" !in notice) { "目录刷新覆盖了断线提示或解析了外部标记：$notice" }
+                val rows = checkNotNull(dom.getInnerRml("serverListData"))
+                check("mp.server(0)" in rows && "mp.server(1)" !in rows && "<b>" !in rows && "1/4" in rows) { rows }
+                dom.setAttribute("username", "value", " Desktop ")
+                interpreter.execute("mp.server(2)")
+                check(commands.last() == GameCommand.JoinServer(hidden.address, "Desktop"))
+                interpreter.execute("mp.server(0)")
+                check(server.address == dom.getAttribute("joinAddress", "value"))
+                dom.setAttribute("joinPassword", "value", "discard")
+                check(multiplayer.key(true))
+                interpreter.execute("directJoinPopup()")
+                check(dom.getAttribute("joinPassword", "value").isNullOrEmpty())
+                dom.setAttribute("joinAddress", "value", "localhost:5123")
+                dom.setAttribute("joinPassword", "value", "test")
+                interpreter.execute("joinServer(getValueById('joinAddress'))")
+                check(commands.last() == GameCommand.JoinServer("localhost:5123", "Desktop", "test"))
+                connecting = true
+                check(multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.MENU, GamePhase.CONNECTING) == null)
+                check("cancelJoin()" in dom.getInnerRml("mpDialog").orEmpty())
+                check(multiplayer.key(true) && commands.last() == GameCommand.CancelJoin)
+                connecting = false
+                check(multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.CONNECTING, GamePhase.MENU) == null)
+                check(dom.getAttribute("joinAddress", "value") == "localhost:5123")
+                check(dom.getAttribute("joinPassword", "value").isNullOrEmpty())
+                check(multiplayer.key(false) && commands.last() == GameCommand.JoinServer("localhost:5123", "Desktop"))
+                multiplayer.onEvent(GamePhase.CONNECTING, GameEvent.Error("连接失败"))
+                multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.CONNECTING, GamePhase.MENU)
+                check("连接失败" in dom.getInnerRml("mpError").orEmpty())
+                check(dom.getAttribute("joinAddress", "value") == "localhost:5123")
+                interpreter.execute("closePopup(); createAndShowPopup('multiplayerLobby_hostgame.rml', null, 'Host game')")
+                dom.setAttribute("password", "value", "test")
+                interpreter.execute(checkNotNull(dom.getAttribute("button_private", "onclick")))
+                check(commands.last() == GameCommand.HostRoom("Desktop", "test", false, false))
+                room = RoomSnapshot(true, RoomOptions(sandbox, startingCredits = 4, noNukes = true),
+                    listOf(PlayerSnapshot(1, "<b>Test</b>", 1, true, false)), true)
+                check(multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.MENU, GamePhase.ROOM) == "battleroom.rml")
+                open("battleroom")
+                check("mp.multiplayerStart" in dom.getInnerRml("roomActions").orEmpty())
+                check("<b>" !in dom.getInnerRml("tableListData").orEmpty())
+                interpreter.execute("mp.gameOptionsGet()")
+                RmlNative.render(handle)
+                check(dom.getAttribute("startingCredits", "value") == "4")
+                dom.setAttribute("fogMode", "value", "1")
+                interpreter.execute(checkNotNull(dom.getAttribute("button_apply", "onclick")))
+                check(commands.last() == GameCommand.ConfigureRoom(room.options.copy(fog = 1))) { commands.last() }
+                val previous = room
+                room = room.copy(options = room.options.copy(startingUnits = 101, incomeMultiplier = 1.25f))
+                interpreter.execute("mp.gameOptionsGet()")
+                RmlNative.render(handle)
+                interpreter.execute(checkNotNull(dom.getAttribute("button_apply", "onclick")))
+                check(commands.last() == GameCommand.ConfigureRoom(room.options)) { "不能覆盖已有自定义规则 ${commands.last()}" }
+                room = previous
+                interpreter.execute("mp.showPlayerConfigForSelf()")
+                dom.setAttribute("playerTeam", "value", "-3")
+                interpreter.execute("mp.team(1)")
+                check(commands.last() == GameCommand.SetPlayerTeam(1, -3, true))
+                dom.setAttribute("chatMessageInline", "value", "Ready")
+                multiplayer.onEvent(GamePhase.ROOM, GameEvent.Chat(1, "访客", "<button onclick='exit()'>中文首句</button>"))
+                val chat = dom.getInnerRml("chatLogHistory").orEmpty()
+                check("访客" in chat && "中文首句" in chat && "<button" !in chat)
+                check(multiplayer.key(false) && commands.last() == GameCommand.SendChat("Ready"))
+                interpreter.execute("mp.showMapSelect(); mp.map(0); mp.multiplayerStart()")
+                check(commands.takeLast(2) == listOf(GameCommand.ConfigureRoom(room.options), GameCommand.StartGame))
+                room = room.copy(localIsHost = false, canStart = false)
+                check(multiplayer.onSnapshot("gui/battleroom.rml", GamePhase.ROOM, GamePhase.ROOM) == null)
+                check("mp.multiplayerStart" !in dom.getInnerRml("roomActions").orEmpty())
+                val beforeLeave = commands.size
+                check(multiplayer.key(true) && commands.size == beforeLeave)
+                check("mp.disconnect()" in dom.getInnerRml("mpDialog").orEmpty())
+                check(multiplayer.key(true) && commands.size == beforeLeave)
+                check(dom.getInnerRml("mpDialog").isNullOrBlank())
+                interpreter.execute("mp.multiplayerBackPrompt(); mp.disconnect()")
+                check(commands.size == beforeLeave + 1 && commands.last() == GameCommand.LeaveGame())
+                room = null
+                check(multiplayer.onSnapshot("gui/battleroom.rml", GamePhase.ROOM, GamePhase.MENU) == "multiplayerLobby.rml")
+                check(multiplayer.onSnapshot("gui/battleroom.rml", GamePhase.PLAYING, GamePhase.MENU) == "mainMenu.rml")
+                directory = false
+                connecting = true
+                open("multiplayerLobby")
+                check("cancelJoin()" in dom.getInnerRml("mpDialog").orEmpty())
+                check(multiplayer.key(true) && commands.last() == GameCommand.CancelJoin)
+                connecting = false
+                check(errors.isEmpty()) { errors.size }
+                println("PASS: original RmlUi documents, ${maps.size} campaign maps, thumbnails, mods, checkbox input, key bindings and lobby")
+            } finally { RmlNative.destroy(handle) }
+        }
 
         // 同一 JNI 在独立的移动文档上做命中测试，确保不读取桌面 gui。
         val gameMaps = maps.map { GameMap("maps/normal/${it.name}", it.nameWithoutExtension) }
@@ -478,7 +520,7 @@ object OriginalNativeCheck {
                 inputResult = completed
             }
         }
-        val menu = AndroidMenu(mobile, touchHost, translations)
+        var menu = AndroidMenu(mobile, touchHost, translations, libRocket)
         val assets = object : UiAssets {
             override fun image(name: String): ByteArray {
                 val file = if (name == "btn_black" || name == "btn_orange") "$name.9.png" else "$name.png"
@@ -486,8 +528,10 @@ object OriginalNativeCheck {
             }
         }
         val thumbnailY = mutableMapOf<String, Float>()
+        val buttonUvs = mutableMapOf<Triple<String, Float, Float>, MutableSet<Pair<Float, Float>>>()
+        var repeatingBackground = false
         val touchCallbacks = object : RmlCallbacks by callbacks {
-            override fun readFile(path: String) = mobileResource(path, assets) { File(root, "assets/$it").readBytes() }
+            override fun readFile(path: String) = menu.readResource(path, assets) { File(root, "assets/$it").readBytes() }
             override fun loadTexture(path: String): LongArray {
                 val image = ImageIO.read(readFile(path).inputStream())
                 images[callbacks.id] = path
@@ -497,10 +541,16 @@ object OriginalNativeCheck {
             override fun renderGeometry(handle: Long, x: Float, y: Float, texture: Long) {
                 callbacks.renderGeometry(handle, x, y, texture)
                 val path = images[texture] ?: return
+                if (path.endsWith("metal.png")) {
+                    val vertices = geometry.getValue(handle)
+                    repeatingBackground = vertices.indices.step(8).any { vertices[it + 6] > 1f && vertices[it + 7] > 1f }
+                }
                 if (path.endsWith("btn_black.png") || path.endsWith("btn_orange.png")) {
-                    val points = geometry.getValue(handle).asList().chunked(8)
-                    check(points.map { it[6] }.distinct().size == 4 && points.map { it[7] }.distinct().size == 4) {
-                        "手机按钮未按原图的九宫格拉伸"
+                    // RmlUi 一次提交整张九宫格，libRocket 按九块依次提交，按同帧的按钮原点合并。
+                    val uv = buttonUvs.getOrPut(Triple(path, x, y)) { mutableSetOf() }
+                    val vertices = geometry.getValue(handle)
+                    for (index in vertices.indices step 8) {
+                        uv += vertices[index + 6] to vertices[index + 7]
                     }
                 }
                 if (path.endsWith("_map.png")) thumbnailY[path] = y + geometry.getValue(handle)[1]
@@ -508,7 +558,15 @@ object OriginalNativeCheck {
         }
         fun draw() {
             while (posted.isNotEmpty()) posted.removeFirst().run()
-            repeat(2) { menu.update(); RmlNative.render(handle) }
+            repeat(2) {
+                buttonUvs.clear()
+                menu.update()
+                RmlNative.render(handle)
+                for ((button, uv) in buttonUvs) {
+                    check(uv.size == 16 && uv.map { it.first }.distinct().size == 4 &&
+                        uv.map { it.second }.distinct().size == 4) { "按钮 $button 缺少九宫格切点 $uv" }
+                }
+            }
         }
         fun drag(x: Int, y: Int, toX: Int, toY: Int) {
             menu.input(UiInput.PointerDown(x, y, 0, 0))
@@ -529,6 +587,8 @@ object OriginalNativeCheck {
             draw()
             check(drawn.any { it.endsWith("title.png") })
             check(drawn.any { it.endsWith("btn_black.png") })
+            tap(40, 190)
+            check(menu.page == GamePage.MAIN_MENU) { "主菜单按钮的空白边缘触发了点击" }
             drawn.clear()
             menu.input(UiInput.PointerDown(400, 190, 0, 0))
             draw()
@@ -564,7 +624,9 @@ object OriginalNativeCheck {
             val markup = dom.getInnerRml("page").orEmpty()
             check("背景不能选中" !in markup && gameMaps.all { it.title in markup })
             check(thumbnailY.values.count { it in 100f..500f } >= 6) { "选图首屏应至少有两行三列 $thumbnailY" }
+            val positions = thumbnailY.toMap()
             drag(135, 270, 135, 145)
+            check(positions.any { (name, y) -> thumbnailY.getValue(name) < y - 80f }) { "战役列表拖动后未滚动" }
             check(commands.isEmpty()) { "拖动误触地图 $commands" }
             menu.input(UiInput.KeyDown(Input.Keys.BACK))
             draw()
@@ -587,6 +649,9 @@ object OriginalNativeCheck {
             commands.clear()
             tap(400, 343)
             check(menu.page == GamePage.SETTINGS) { menu.page }
+            tap(400, 22)
+            check(menu.page == GamePage.SETTINGS) { "标题误触保存，当前页为 ${menu.page}" }
+            check(repeatingBackground) { "设置页金属背景应按原尺寸平铺" }
             drag(294, 325, 294, 130)
             tap(300, 212)
             val choices = dom.getInnerRml("settingsChoices").orEmpty()
@@ -699,7 +764,7 @@ object OriginalNativeCheck {
             check(commands.last() == GameCommand.LeaveGame()) { "确认离开未命中 $commands" }
             room = null
             menu.snapshot(mobile.snapshot())
-            RmlNative.resize(handle, 1280, 720, 2f)
+            menu.resize(1280, 720, 2f)
             draw()
             tap(640, 225)
             check(menu.page == GamePage.SINGLE_PLAYER) { "紧凑横屏主菜单不可点击" }
@@ -710,16 +775,35 @@ object OriginalNativeCheck {
             tap(640, 290)
             check(commands.last() == GameCommand.StartSinglePlayer(sandbox, 0, SkirmishOptions(1, 0, false))) { commands }
             connecting = true
-            val restored = AndroidMenu(mobile, touchHost, translations)
-            restored.bind(handle)
-            restored.update()
+            menu.close()
+            menu = AndroidMenu(mobile, touchHost, translations, libRocket)
+            menu.bind(handle)
+            menu.update()
             check("取消连接" in dom.getInnerRml("page").orEmpty())
-            restored.input(UiInput.KeyDown(Input.Keys.BACK))
+            menu.input(UiInput.KeyDown(Input.Keys.BACK))
             check(commands.last() == GameCommand.CancelJoin)
-            restored.close()
-            check(errors.isEmpty()) { errors }
-            println("PASS: Android RmlUi touch, map grid, drag, back, pause, settings retry, help and compact landscape")
+            menu.close()
         } finally { RmlNative.destroy(handle) }
+        check(geometry.isEmpty() && images.isEmpty()) { "移动菜单释放后残留了网格或图片" }
+        connecting = false
+        drawn.clear()
+        menu = AndroidMenu(mobile, touchHost, translations, libRocket)
+        handle = RmlNative.create(touchCallbacks, File(root, "font/DroidSansFallback.ttf").readBytes(), 800, 600, 1f)
+        try {
+            menu.bind(handle)
+            draw()
+            check(drawn.any { it.endsWith("title.png") })
+            tap(400, 190)
+            check(menu.page == GamePage.SINGLE_PLAYER) { "同一进程重建菜单后无法选择单人模式" }
+            menu.close()
+        } finally { RmlNative.destroy(handle) }
+        if (libRocket) {
+            verifyRocketFonts(root, callbacks)
+        }
+        check(geometry.isEmpty() && images.isEmpty())
+        check(errors.isEmpty()) { errors }
+        val renderer = if (libRocket) "libRocket" else "RmlUi"
+        println("PASS: Android $renderer touch, map grid, drag, back, pause, settings retry, help, resize and reopen")
     }
 
 }

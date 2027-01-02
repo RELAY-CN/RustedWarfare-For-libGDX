@@ -1,6 +1,6 @@
 # Android 插件配置页
 
-`Plugin-Android` 为 RmlUi、Material、HIG 和 Fluent 四个插件 APK 提供配置页。游戏启动页通过 Android 的 Activity 结果接收界面选择和插件设置。
+`Plugin-Android` 为 RmlUi、libRocket、Material、HIG 和 Fluent 五个插件 APK 提供配置页。游戏启动页通过 Android 的 Activity 结果接收界面选择和插件设置。
 
 [游戏启动页](../Android/README.md) · [界面插件](../UI-Plugin/README.md) · [Android 构建环境](../docs/build.md#android)
 

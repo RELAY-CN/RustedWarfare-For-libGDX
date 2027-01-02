@@ -30,8 +30,8 @@
   <text x="805" y="296" class="label">发布快照</text>
   <rect class="host" x="28" y="321" width="430" height="142" rx="12"/>
   <text x="243" y="357" class="name">GameUi · 界面插件</text>
-  <text x="243" y="388">RmlUi 通过 JNI 渲染文档</text>
-  <text x="243" y="417">libRocket 仅支持桌面</text>
+  <text x="243" y="388">RmlUi · libRocket 原生文档</text>
+  <text x="243" y="417">Android 共用触控菜单</text>
   <text x="243" y="446">Material · HIG · Fluent</text>
   <path class="link" d="M458 394H659"/>
   <text x="560" y="378" class="label">提交命令</text>

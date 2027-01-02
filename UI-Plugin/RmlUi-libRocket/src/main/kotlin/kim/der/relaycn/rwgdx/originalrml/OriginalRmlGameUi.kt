@@ -4,8 +4,6 @@ import com.badlogic.gdx.Application
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import kim.der.relaycn.rwframework.ui.*
-import kim.der.relaycn.rwgdx.graphics.GameFonts
-import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
 import kim.der.relaycn.rwgdx.ui.OriginalMultiplayer
 import kim.der.relaycn.rwgdx.ui.OriginalViewport
@@ -13,20 +11,19 @@ import kim.der.relaycn.rwgdx.rmlui.RmlNative
 import kim.der.relaycn.rwgdx.rmlui.RmlRenderer
 import java.util.Properties
 
-/** 共用渲染上下文。桌面执行原版脚本，Android 使用 APK 资源和独立的触控页面。 */
-class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, OriginalUiScriptHost {
-    private var mobile: AndroidMenu? = null
+/** 桌面端使用安装目录里的原版 RML 文档和页面脚本。 */
+class OriginalRmlGameUi : GameUi, OriginalUiScriptHost {
     private lateinit var client: GameClient
     private lateinit var host: UiHost
     private var state = GameSnapshot()
     private var renderer: RmlRenderer? = null
-    private var native = 0L
+    private val native get() = renderer?.handle ?: 0L
     private var paused = false
     private var document = "gui/mainMenu.rml"
     private var pageGeneration = 0L
     private val history = ArrayDeque<String>()
     private val scripts = ArrayDeque<String>()
-    private val translations = Properties()
+    private lateinit var translations: Properties
     private lateinit var interpreter: OriginalGameScripts
     private lateinit var bindings: OriginalKeyBindings
     private lateinit var multiplayer: OriginalMultiplayer
@@ -38,48 +35,33 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
     override fun attach(client: GameClient, host: UiHost) {
         check(renderer == null)
         this.client = client; this.host = host; state = client.snapshot()
-        resource("translations/Strings.properties").reader("UTF-8").use { translations.load(it) }
-        val localized = resource("translations/Strings_zh_cn.properties")
-        if (localized.exists()) localized.reader("UTF-8").use { translations.load(it) }
-        translations.setProperty("menus.settings.option.sendReports", kim.der.relaycn.rwgdx.host.CrashReporting.LABEL)
-        if (androidAssets != null) mobile = AndroidMenu(client, host, translations)
-        else {
-            bindings = OriginalKeyBindings(client, host, this)
-            multiplayer = OriginalMultiplayer(client, this, { readResource("gui/$it").toString(Charsets.UTF_8) }, ::submit)
-            interpreter = OriginalGameScripts(client, this, ::invoke) { message -> host.post(Runnable { Gdx.app.error("OriginalRmlUi", message) }) }
-        }
+        translations = originalTranslations(Gdx.app.type == Application.ApplicationType.Desktop)
+        bindings = OriginalKeyBindings(client, host, this)
+        multiplayer = OriginalMultiplayer(client, this, { readResource("gui/$it").toString(Charsets.UTF_8) }, ::submit)
+        interpreter = OriginalGameScripts(client, this, ::invoke) { message -> host.post(Runnable { Gdx.app.error("OriginalRmlUi", message) }) }
         createContext()
     }
 
     private fun createContext() {
-        val menu = mobile
         val target = RmlRenderer(::readResource) { action ->
-            if (menu != null) return@RmlRenderer menu.enqueue(action)
             check(action.startsWith("script:")) { "Unexpected original RML action: $action" }
             // JNI 正在分发事件时只入队；DOM/切页必须等 native 栈返回。
             scripts.addLast(action.removePrefix("script:"))
         }
         renderer = target
-        target.resize(host.width.coerceAtLeast(1), host.height.coerceAtLeast(1))
-        native = RmlNative.create(target, GameFonts.resolve().readBytes(), host.width.coerceAtLeast(1), host.height.coerceAtLeast(1), host.density.coerceAtLeast(1f))
-        if (menu == null) loadOriginalFonts(native)
-        if (menu != null) {
-            resize(host.width, host.height)
-            menu.bind(native)
-        } else {
-            val page = when (state.phase) {
-                GamePhase.ROOM -> "battleroom.rml"
-                GamePhase.CONNECTING -> "multiplayerLobby.rml"
-                GamePhase.PAUSED -> if (history.isEmpty()) "settings.rml" else document
-                else -> document
-            }
-            open(page, false)
-            drainScripts()
+        target.createContext(host.width, host.height, host.density.coerceAtLeast(1f))
+        loadOriginalFonts(native)
+        val page = when (state.phase) {
+            GamePhase.ROOM -> "battleroom.rml"
+            GamePhase.CONNECTING -> "multiplayerLobby.rml"
+            GamePhase.PAUSED -> if (history.isEmpty()) "settings.rml" else document
+            else -> document
         }
+        open(page, false)
+        drainScripts()
     }
 
     private fun readResource(path: String): ByteArray {
-        if (androidAssets != null) return mobileResource(path, androidAssets) { Gdx.files.internal(it).readBytes() }
         val normalized = originalResourcePath(path)
         val bytes = resource(normalized).readBytes()
         if (!normalized.endsWith(".rml") && !normalized.endsWith(".rcss")) return bytes
@@ -181,7 +163,6 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
     override fun onSnapshot(snapshot: GameSnapshot) {
         val previous = state.phase
         state = snapshot
-        mobile?.let { return it.snapshot(snapshot) }
         if (native == 0L) return
         val next = multiplayer.onSnapshot(document, previous, snapshot.phase) ?: return
         history.clear()
@@ -190,13 +171,12 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
     /** 将通知交给当前平台的页面，同时保留宿主错误日志。 */
     override fun onEvent(event: GameEvent) {
         if (event is GameEvent.Error) Gdx.app.error("OriginalRmlUi", event.message)
-        mobile?.let { return it.event(event) }
         if (native != 0L) multiplayer.onEvent(state.phase, event)
     }
     /** 原生上下文有效且宽高均为正值时，同步渲染器和文档的布局尺寸。 */
     override fun resize(width: Int, height: Int) {
         if (native == 0L || width <= 0 || height <= 0) return
-        val density = if (mobile != null) host.density else host.density.coerceAtLeast(1f)
+        val density = host.density.coerceAtLeast(1f)
         viewport.resize(width, height)
         renderer!!.resize(viewport.width, viewport.height)
         RmlNative.resize(native, viewport.width, viewport.height, density * viewport.scale)
@@ -206,21 +186,15 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
     /** 菜单可见且上下文可用时更新解释器，在原生绘制前后分别执行排队的脚本。 */
     override fun render(deltaSeconds: Float) {
         if (paused || native == 0L || state.phase == GamePhase.PLAYING) return
-        val menu = mobile
-        if (menu != null) menu.update() else {
-            interpreter.update(deltaSeconds)
-            multiplayer.update()
-            drainScripts()
-        }
-        val target = renderer!!
-        target.begin()
-        try { RmlNative.render(native) } finally { target.end() }
-        if (menu == null) drainScripts()
+        interpreter.update(deltaSeconds)
+        multiplayer.update()
+        drainScripts()
+        checkNotNull(renderer).draw()
+        drainScripts()
     }
     /** 对局输入交给原版引擎。菜单中转交键盘、主触点和滚轮事件并处理脚本。 */
     override fun input(event: UiInput): Boolean {
         if (paused || native == 0L) return false
-        mobile?.let { return it.input(event) }
         if (state.phase == GamePhase.PLAYING) return false
         val back = event is UiInput.KeyDown && (event.keyCode == Input.Keys.ESCAPE || event.keyCode == Input.Keys.BACK)
         if (event is UiInput.KeyDown && bindings.keyDown(event.keyCode)) return true
@@ -245,9 +219,9 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
     override fun resume() { if (paused) { destroyContext(); scripts.clear(); createContext(); paused = false } }
     private fun destroyContext() {
         if (::bindings.isInitialized) bindings.reset()
-        val old = native; native = 0
-        try { if (old != 0L) RmlNative.destroy(old) } finally { renderer?.close(); renderer = null }
+        renderer?.close()
+        renderer = null
     }
     /** 销毁原生上下文和渲染器，清空脚本队列与页面历史。 */
-    override fun close() { mobile?.close(); destroyContext(); scripts.clear(); history.clear() }
+    override fun close() { destroyContext(); scripts.clear(); history.clear() }
 }

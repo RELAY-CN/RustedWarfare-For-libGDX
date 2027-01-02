@@ -10,7 +10,7 @@
 | `Desktop` | `DesktopLauncher`、桌面引擎适配、输入、音频与组包入口 |
 | `Android` | `RwGdxActivity`、`AndroidGameRenderer`、`AndroidGameClient`、触摸与生命周期适配 |
 | `RmlUi` | 原版 RML 路径加载、libGDX 绘制回调与 JNI 桥 |
-| `UI-Plugin/libRocket` | 原版 libRocket 桌面插件，注册 `librocket` |
+| `UI-Plugin/libRocket` | 桌面原版连接器与 Android libRocket 插件，注册 `librocket` |
 | `UI-Plugin/RmlUi-libRocket` | 默认 `rmlui`，桌面原版文档和 Android 独立触控菜单 |
 | `UI-Plugin/MaterialDesign` | Material 导航与卡片界面，注册 `material` |
 | `UI-Plugin/HumanInterfaceGuidelines` | 分组界面与自适应分栏，注册 `hig` |
@@ -34,7 +34,7 @@ Framework 的 `API` 定义 `GameClient`、`GameUi`、`UiHost` 和 `GameUiControl
 
 默认选择为 `rmlui`，五种界面分别构建和安装。桌面启动时可导入插件 JAR，Android 启动页可导入插件 APK 或选择已安装的插件应用。两端的 `GameClient` 接入房间、开局、聊天与设置，`GameContent` 定义场景、服务器、存档、回放、模组、按键和插件页操作。宿主只声明真实可用的内容能力；未接通的功能会显示不可用原因。
 
-两套原版界面仍在补齐页面脚本与动态内容。三套设计插件共用类型化页面动作，同时保留各自导航和布局。
+Android 上的 RmlUi 与 libRocket 共用 `AndroidRmlGameUi`、`AndroidMenu` 和同一份移动文档。`RocketStyle` 在视口变化时将相对尺寸与九宫格转换为 libRocket 1.3 可解析的样式。两套原版界面仍在补齐页面脚本与动态内容。三套设计插件共用类型化页面动作，同时保留各自导航和布局。
 
 新插件继承 Framework 的 `BaseGamePlugin` 并提供公开无参构造，在加载时注册 `GameUiFactory`、设置或协议工厂。宿主只按文本读取以下入口索引，不提前构造未选插件。
 

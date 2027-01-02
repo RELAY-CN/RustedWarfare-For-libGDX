@@ -20,7 +20,7 @@ gradle :Android:bundleDebug "-PoriginalAndroidJar=/games/android-1.15.jar" "-Por
 
 ## 插件与源码
 
-启动页支持导入插件 APK 或选择已安装的插件应用，导入文件保存在应用私有 `filesDir/plugins`。默认界面 [RmlUi](../UI-Plugin/RmlUi-libRocket/README.md#android-插件) 使用移动版触控菜单。原版 libRocket 插件仅支持桌面。
+启动页支持导入插件 APK 或选择已安装的插件应用，导入文件保存在应用私有 `filesDir/plugins`。默认界面 [RmlUi](../UI-Plugin/RmlUi-libRocket/README.md#android-插件) 与 [libRocket](../UI-Plugin/libRocket/README.md#android-插件) 共用移动版触控菜单。两个 APK 各自携带对应引擎的原生库，任选一个即可启动。
 
 宿主只准备选中插件及其依赖的 DEX 和当前 ABI 原生库。游戏出错退回选择页后，可以在同一进程中再次启动。包含 JNI 的同一组插件复用类加载器，避免 ART 拒绝重复打开共享库。插件或依赖更新后使用独立目录和新加载器。每次进入游戏都会创建新的界面和引擎适配实例。
 

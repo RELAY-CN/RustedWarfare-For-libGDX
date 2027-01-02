@@ -6,7 +6,7 @@
 
 入口 `kim.der.relaycn.rwgdx.originalrml.OriginalRmlUiPlugin`，UI ID 为 `rmlui`。插件 JAR 自带 `:RmlUi` 渲染库，宿主只提供 `Core` 与 Framework API。原生源码仍在 `RmlUi/Native`。
 
-桌面加载宿主的 `gui/mainMenu.rml`、相对 RCSS、`translations/` 与字体。支持翻译插值、主菜单平台表达式、原生内联事件、按 ID 的 attribute/inner RML DOM 访问、`click_on_escape` 与文档历史。Android 由 [AndroidMenu](src/main/kotlin/kim/der/relaycn/rwgdx/originalrml/AndroidMenu.kt) 管理触控页面。两端都在 JNI 返回后执行事件，避免重入销毁。
+桌面加载宿主的 `gui/mainMenu.rml`、相对 RCSS、`translations/` 与字体。支持翻译插值、主菜单平台表达式、原生内联事件、按 ID 的 attribute/inner RML DOM 访问、`click_on_escape` 与文档历史。Android 由 [AndroidMenu](../../RmlUi/src/main/kotlin/kim/der/relaycn/rwgdx/originalrml/AndroidMenu.kt) 管理触控页面。两端都在 JNI 返回后执行事件，避免重入销毁。
 
 桌面主菜单、单人地图列表与设置页使用 Framework `OriginalGameScripts`，通过强类型命令启动地图及保存宿主公布的设置。已支持 `drawable:`、`assets:`、`base:` 和资源根内相对路径，拒绝越界。完整多人、模组、存档管理、复杂表单与旧版 decorator 尚未全部移植。未知脚本明确抛错。`openAfterHelpPopup` 当前仅打开目标文档。
 
@@ -26,7 +26,7 @@ gradle :UI-Plugin:RmlUi-libRocket:verifyOriginalScripts :UI-Plugin:RmlUi-libRock
 
 ## Android 插件
 
-插件 APK 自带 [移动版 RML 与 RCSS](src/main/resources/rw-mobile/)，标题、按钮、帮助图、地图缩略图、翻译和字体由游戏宿主提供。构建只需准备 SDK Platform 35、Build Tools 35.0.0、NDK r28c、CMake 和 Ninja，无需桌面游戏目录。打包任务生成四种 ABI 的 JNI 库。
+插件 APK 自带[移动版 RML 与 RCSS](../../RmlUi/src/main/resources/rw-mobile/)，标题、按钮、帮助图、地图缩略图、翻译和字体由游戏宿主提供。构建只需准备 SDK Platform 35、Build Tools 35.0.0、NDK r28c、CMake 和 Ninja，无需桌面游戏目录。打包任务生成四种 ABI 的 JNI 库。
 
 主菜单和单人模式参考原版 Android 1.15 布局。点击地图启动对局，在列表上竖向拖动可滚动，横拖滑条可调节音量。设置页的保存键和系统返回键都会提交修改，失败时保留草稿。对局中按返回键可暂停。遭遇战选图时可调整难度、AI 数量和盟友数量。沙盒地图通过宿主场景入口启动；多人页可请求刷新服务器目录。外部地图目录未接通，模组页仅显示已安装模组及加载状态，未提供移动端加载管理。[运行截图](../../README.md#运行画面)
 
