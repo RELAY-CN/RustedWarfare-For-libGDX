@@ -16,7 +16,7 @@
 
 桌面 libRocket 和 RmlUi 共用 [OriginalMultiplayer](../../Core/src/main/kotlin/kim/der/relaycn/rwgdx/ui/OriginalMultiplayer.kt) 处理目录、房间和聊天。libRocket JNI 按文件路径加载页面，插件将大厅、房间和关联样式写入临时目录，纹理仍从安装目录读取。关闭插件时释放临时页面。
 
-Windows x64 已用 Mesa 软件渲染实测两个进程通过原版 TCP 进入密码房、发送中文聊天、开局和退回菜单。模组、存档管理、`unit:` 实时单位预览、页面缩放与硬件 GPU 显示仍待逐项核对。
+大厅与房间按原版页面声明的最小尺寸等比缩放，鼠标点击与拖动使用同一比例。Windows x64 已用 Mesa 软件渲染在 640×480 至 1600×900 的四种窗口中检查点击，并用两个进程通过原版 TCP 进入密码房、发送中文聊天、开局和退回菜单。模组、存档管理、`unit:` 实时单位预览与硬件 GPU 显示仍待逐项核对。
 
 ## 构建与安装
 

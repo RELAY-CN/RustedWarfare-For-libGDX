@@ -8,7 +8,7 @@ import kim.der.relaycn.rwgdx.graphics.GameFonts
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
 import kim.der.relaycn.rwgdx.ui.OriginalMultiplayer
-import kotlin.math.roundToInt
+import kim.der.relaycn.rwgdx.ui.OriginalViewport
 import kim.der.relaycn.rwgdx.rmlui.RmlNative
 import kim.der.relaycn.rwgdx.rmlui.RmlRenderer
 import java.util.Properties
@@ -30,9 +30,7 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
     private lateinit var interpreter: OriginalGameScripts
     private lateinit var bindings: OriginalKeyBindings
     private lateinit var multiplayer: OriginalMultiplayer
-    private var minWidth = 0f
-    private var minHeight = 0f
-    private var scale = 1f
+    private val viewport = OriginalViewport()
     /** 菜单需要宿主在界面下方绘制原版背景地图。 */
     override val showsGameBackground = true
 
@@ -123,9 +121,7 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         "askQuitGame" -> if (state.phase == GamePhase.PAUSED) submit(GameCommand.ResumeGame) else host.requestExit()
         "resumeNonMenu", "resume" -> { submit(GameCommand.ResumeGame); null }
         "setPageMinWidthAndHeight" -> {
-            require(args.size == 2 && args.all { it is Double && it > 0 })
-            minWidth = (args[0] as Double).toFloat()
-            minHeight = (args[1] as Double).toFloat()
+            viewport.setMinimum(args)
             resize(host.width, host.height)
             null
         }
@@ -143,9 +139,7 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         pageGeneration++
         multiplayer.loaded(next)
         bindings.reset()
-        // 没有声明最小尺寸的菜单也需要容纳原版居中标题和底部按钮。
-        minWidth = 800f
-        minHeight = 600f
+        viewport.reset()
         resize(host.width, host.height)
         interpreter.documentLoaded(next)
     }
@@ -203,14 +197,12 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
     override fun resize(width: Int, height: Int) {
         if (native == 0L || width <= 0 || height <= 0) return
         val density = if (mobile != null) host.density else host.density.coerceAtLeast(1f)
-        scale = maxOf(1f, minWidth / width, minHeight / height)
-        val w = (width * scale).roundToInt()
-        val h = (height * scale).roundToInt()
-        renderer!!.resize(w, h)
-        RmlNative.resize(native, w, h, density * scale)
+        viewport.resize(width, height)
+        renderer!!.resize(viewport.width, viewport.height)
+        RmlNative.resize(native, viewport.width, viewport.height, density * viewport.scale)
     }
     private fun pointer(x: Int, y: Int) =
-        RmlNative.pointerMove(native, (x * scale).toInt(), (y * scale).toInt())
+        RmlNative.pointerMove(native, viewport.coordinate(x), viewport.coordinate(y))
     /** 菜单可见且上下文可用时更新解释器，在原生绘制前后分别执行排队的脚本。 */
     override fun render(deltaSeconds: Float) {
         if (paused || native == 0L || state.phase == GamePhase.PLAYING) return

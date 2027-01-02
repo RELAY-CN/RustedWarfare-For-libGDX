@@ -6,6 +6,7 @@ import com.badlogic.gdx.Input
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
 import kim.der.relaycn.rwgdx.ui.OriginalMultiplayer
+import kim.der.relaycn.rwgdx.ui.OriginalViewport
 import kim.der.relaycn.rwgdx.ui.originalPluginSettings
 import java.io.File
 import java.util.Properties
@@ -15,6 +16,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     private lateinit var client: GameClient
     private lateinit var host: UiHost
     private var rocket: NativeRocket? = null
+    private val viewport = OriginalViewport()
     private var state = GameSnapshot()
     private var paused = false
     private var closed = false
@@ -133,7 +135,11 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
             submit(GameCommand.ResumeGame)
         } else rocket?.backToLastDocument()
         "open", "openAfterHelpPopup", "openIfNotDemo", "delayedOpenNoHistory" -> openDocument(args.first() as String)
-        "setPageMinWidthAndHeight" -> { require(args.size == 2 && args.all { it is Double && it > 0 }); null }
+        "setPageMinWidthAndHeight" -> {
+            viewport.setMinimum(args)
+            resize(host.width, host.height)
+            null
+        }
         else -> multiplayer.invoke(name, args)
     }
 
@@ -160,6 +166,8 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     /** 在文档可用后通知解释器初始化对应页面。 */
     override fun documentLoaded(path: String) {
         bindings.reset()
+        viewport.reset()
+        resize(host.width, host.height)
         if (path == "settings.rml") {
             val fields = originalPluginSettings(client.snapshot().settings)
             if (fields.isNotEmpty()) {
@@ -198,7 +206,9 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     }
     /** 仅在宽高均为正值时更新原生界面的尺寸。 */
     override fun resize(width: Int, height: Int) {
-        if (width > 0 && height > 0) rocket?.setDimensionsWrap(width, height)
+        if (width <= 0 || height <= 0) return
+        viewport.resize(width, height)
+        rocket?.setDimensionsWrap(viewport.width, viewport.height)
     }
     /** 菜单处于活动状态时绘制一帧，帧后执行排队脚本，超过 100 条时报告事件循环异常。 */
     override fun render(deltaSeconds: Float) {
@@ -222,14 +232,21 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         val modifiers = (if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) 2 else 0) or
             (if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) 1 else 0) or
             (if (Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.ALT_RIGHT)) 4 else 0)
+        fun pointer(x: Int, y: Int) = native.mouseMove(viewport.coordinate(x), viewport.coordinate(y), modifiers)
         when (event) {
             is UiInput.KeyDown -> RocketInput.key(event.keyCode)?.let { native.processKeyDown(it, modifiers) } ?: return false
             is UiInput.KeyUp -> RocketInput.key(event.keyCode)?.let { native.processKeyUp(it, modifiers) } ?: return false
             is UiInput.Character -> if (!event.value.isISOControl()) native.processTextInputChar(event.value.code)
-            is UiInput.PointerMove -> native.mouseMove(event.x, event.y, modifiers)
-            is UiInput.PointerDrag -> native.mouseMove(event.x, event.y, modifiers)
-            is UiInput.PointerDown -> { native.mouseMove(event.x, event.y, modifiers); RocketInput.button(event.button)?.let { native.processMouseButtonDown(it, modifiers) } ?: return false }
-            is UiInput.PointerUp -> { native.mouseMove(event.x, event.y, modifiers); RocketInput.button(event.button)?.let { native.processMouseButtonUp(it, modifiers) } ?: return false }
+            is UiInput.PointerMove -> pointer(event.x, event.y)
+            is UiInput.PointerDrag -> pointer(event.x, event.y)
+            is UiInput.PointerDown -> {
+                pointer(event.x, event.y)
+                native.processMouseButtonDown(RocketInput.button(event.button) ?: return false, modifiers)
+            }
+            is UiInput.PointerUp -> {
+                pointer(event.x, event.y)
+                native.processMouseButtonUp(RocketInput.button(event.button) ?: return false, modifiers)
+            }
             is UiInput.Scroll -> native.processMouseWheel(event.y.toInt(), modifiers)
         }
         return true
