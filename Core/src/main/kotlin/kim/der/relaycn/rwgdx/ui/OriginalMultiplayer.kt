@@ -1,11 +1,10 @@
-package kim.der.relaycn.rwgdx.originalrml
+package kim.der.relaycn.rwgdx.ui
 
 import kim.der.relaycn.rwframework.ui.*
-import kim.der.relaycn.rwgdx.ui.escapeRml
 import java.util.concurrent.atomic.AtomicReference
 
 /** 为原版房间控件保留固定挂点，弹层沿用同一个 JNI 文档和输入焦点。 */
-internal fun multiplayerDocument(source: String): String {
+fun multiplayerDocument(source: String): String {
     val room = "id=\"battleroomPage\"" in source
     if (!room && "id=\"serverListData\"" !in source) return source
     val page = if (!room) source.replace(" onscroll=\"checkServerListScroll()\"", "")
@@ -25,7 +24,7 @@ internal fun multiplayerDocument(source: String): String {
     return page.replace("</head>", """<style>
         #mpDialog label, #mpDialog .styledText { color:white; font-effect:none; }
         #mpDialog .smallmessage { margin:12px auto; }
-        #mpDialog #password { display:inline-block; width:240px; height:32px; background-color:white; color:black; padding:5px; }
+        #mpDialog #password, #mpDialog #joinPassword { display:inline-block; width:240px; height:32px; background-color:white; color:black; padding:5px; }
         #mpDialog .inputDiv { height:auto; padding-bottom:12px; }
         #mpDialog .mainBoxButtons, #mpDialog .mainButtons { margin-top:18px; }
         #mpDialog button { margin:8px; padding:8px 15px; color:white; background-color:#345264; font-size:20px; }
@@ -35,17 +34,18 @@ internal fun multiplayerDocument(source: String): String {
         #mapImage { width:150px; max-height:158px; }
         #chatMessageInline { box-sizing:border-box; }
         #roomActions button, #teamActions button { margin:3px; padding:3px 10px; }
-        .chatAtSide #chatLogHistory { min-height:32vh; max-height:43vh; word-break:break-word; }
         </style></head>""").replace("</body>", """<div id="mpDialog"></div></body>""")
 }
 
-internal val roomCredits = listOf("默认", "0", "1 000", "2 000", "5 000", "10 000", "50 000", "100 000", "200 000")
-internal val roomFog = listOf("无迷雾", "基础迷雾", "视野迷雾")
-internal val roomUnits = listOf("标准", "小型部队", "三名工程师", "仅工程师", "实验型蜘蛛")
-internal val roomIncome = listOf(1f, 1.5f, 2f, 2.5f)
+/** 原版初始资金选项，索引对应房间协议中的预设编号。 */
+val roomCredits = listOf("默认", "0", "1 000", "2 000", "5 000", "10 000", "50 000", "100 000", "200 000")
+/** 原版迷雾模式，索引对应房间协议中的模式编号。 */
+val roomFog = listOf("无迷雾", "基础迷雾", "视野迷雾")
+/** 原版开局单位选项，协议编号从 1 开始。 */
+val roomUnits = listOf("标准", "小型部队", "三名工程师", "仅工程师", "实验型蜘蛛")
 
 /** 只把快照中的编号写入脚本，房间和玩家提供的文本一律转义。 */
-internal class OriginalMultiplayer(
+class OriginalMultiplayer(
     private val client: GameClient,
     private val dom: OriginalUiScriptHost,
     private val fragment: (String) -> String,
@@ -60,12 +60,43 @@ internal class OriginalMultiplayer(
     private fun value(id: String) = dom.getAttribute(id, "value").orEmpty()
     private fun checked(id: String) = dom.getAttribute(id, "checked") != null
 
+    /** 换页时丢弃旧目录回调，避免回写已关闭的原生文档。 */
     fun loaded(page: String) {
         dialog = ""
         refreshing = null
         servers = emptyList()
         if (page != "gui/battleroom.rml") messages.clear()
         if (page == "gui/multiplayerLobby.rml" && client.snapshot().phase == GamePhase.CONNECTING) connecting()
+    }
+
+    /** 刷新当前文档或返回需要打开的新页面。两个渲染器分别管理原生文档及导航历史。 */
+    fun onSnapshot(page: String, previous: GamePhase, phase: GamePhase): String? {
+        when {
+            phase == GamePhase.ROOM -> {
+                if (page != "gui/battleroom.rml") return "battleroom.rml"
+                refresh()
+            }
+            phase == GamePhase.CONNECTING && page == "gui/multiplayerLobby.rml" -> connecting()
+            previous == GamePhase.CONNECTING && phase == GamePhase.MENU -> disconnected()
+            phase == GamePhase.PAUSED && previous != phase -> return "settings.rml"
+            phase == GamePhase.MENU -> return when (previous) {
+                GamePhase.ROOM -> "multiplayerLobby.rml"
+                GamePhase.PLAYING, GamePhase.PAUSED -> "mainMenu.rml"
+                else -> null
+            }
+        }
+        return null
+    }
+
+    /** 大厅和房间共用通知，聊天消息只追加到当前房间。 */
+    fun onEvent(phase: GamePhase, event: GameEvent) {
+        if (phase == GamePhase.PLAYING) return
+        when (event) {
+            is GameEvent.Chat -> if (phase == GamePhase.ROOM) message("${event.playerName}　${event.message}")
+            is GameEvent.Notice -> message("${event.title}　${event.message}")
+            is GameEvent.Error -> message(event.message, failure = true)
+            is GameEvent.Loading -> Unit
+        }
     }
 
     private fun show(name: String, body: String) {
@@ -85,6 +116,7 @@ internal class OriginalMultiplayer(
         dom.setInnerRml("mpDialog", "")
     }
 
+    /** 处理返回键或回车键，返回当前弹层或房间是否消费了输入。 */
     fun key(back: Boolean): Boolean {
         when {
             back && client.snapshot().phase == GamePhase.CONNECTING -> submit(GameCommand.CancelJoin)
@@ -120,6 +152,7 @@ internal class OriginalMultiplayer(
         service.request(GameContentRequest.RefreshServers, result::set)
     }
 
+    /** 在界面线程应用最新一次目录刷新结果。 */
     fun update() {
         val result = refreshing?.get() ?: return
         refreshing = null
@@ -158,13 +191,14 @@ internal class OriginalMultiplayer(
         submit(GameCommand.JoinServer(address, name, value("joinPassword").ifEmpty { null }))
     }
 
-    fun connecting() = show("connecting", """<p>正在连接 ${escapeRml(address)}</p>
+    private fun connecting() = show("connecting", """<p>正在连接 ${escapeRml(address)}</p>
         <button class="boxButton" onclick="cancelJoin()">取消连接</button>""")
 
-    fun disconnected() {
+    private fun disconnected() {
         if (dialog == "connecting") directJoin()
     }
 
+    /** 在当前弹层、大厅或聊天区域显示转义后的纯文本。 */
     fun message(text: String, failure: Boolean = false) {
         val escaped = escapeRml(text)
         if (failure) disconnected()
@@ -186,7 +220,7 @@ internal class OriginalMultiplayer(
         dom.setAttribute("chatMessageInline", "value", "")
     }
 
-    fun refresh() {
+    private fun refresh() {
         val current = room ?: return
         val config = current.options
         // 只有本地资源目录中已知的地图才允许发起图片请求。
@@ -278,6 +312,7 @@ internal class OriginalMultiplayer(
         )))
     }
 
+    /** 分发原版联机页面的脚本调用，拒绝未知动作。 */
     fun invoke(name: String, args: List<Any?>) {
         when (name) {
             "mp.refreshServers" -> refreshServers()

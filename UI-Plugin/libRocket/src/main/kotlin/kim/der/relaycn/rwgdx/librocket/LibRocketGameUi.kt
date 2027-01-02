@@ -5,6 +5,7 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
+import kim.der.relaycn.rwgdx.ui.OriginalMultiplayer
 import kim.der.relaycn.rwgdx.ui.originalPluginSettings
 import java.io.File
 import java.util.Properties
@@ -21,6 +22,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     private val expressions = Regex("\\$\\{([^}]+)\\}")
     private lateinit var bindings: OriginalKeyBindings
     private lateinit var interpreter: OriginalGameScripts
+    private lateinit var multiplayer: OriginalMultiplayer
     private val scripts = ArrayDeque<String>()
     /** 菜单需要宿主在界面下方绘制原版背景地图。 */
     override val showsGameBackground = true
@@ -53,6 +55,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
             native.loaded = ::documentLoaded
             native.translate = ::translate
             native.documentPrefix = File(resources, "assets/gui").absolutePath + File.separator
+            multiplayer = OriginalMultiplayer(client, this, { File(native.documentPrefix, it).readText() }, ::submit)
             native.setup()
             resize(host.width, host.height)
             listOf("Delicious-Roman.otf", "Delicious-Italic.otf", "Delicious-Bold.otf",
@@ -61,7 +64,12 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
             }
             native.loadFont(File(resources, "font/NotoSansCJKsc-Regular.otf").absolutePath, "notoSans")
             native.loadFont(File(resources, "font/DroidSansFallback.ttf").absolutePath, "fallback")
-            openDocument(if (state.phase == GamePhase.PAUSED) "settings.rml" else "mainMenu.rml")
+            openDocument(when (state.phase) {
+                GamePhase.ROOM -> "battleroom.rml"
+                GamePhase.CONNECTING -> "multiplayerLobby.rml"
+                GamePhase.PAUSED -> "settings.rml"
+                else -> "mainMenu.rml"
+            })
         } catch (failure: Throwable) {
             native.close(); rocket = null
             throw failure
@@ -87,7 +95,21 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
     /** 读取活动文档中元素的内部 RML，元素不存在时返回 `null`。 */
     override fun getInnerRml(elementId: String) = rocket?.getActiveElementById(elementId)?.innerRML
     /** 替换元素内部的 RML，找不到目标元素时抛出异常。 */
-    override fun setInnerRml(elementId: String, rml: String) = element(elementId).setInnerRML(rml)
+    override fun setInnerRml(elementId: String, rml: String) {
+        val target = element(elementId)
+        // libRocket 1.x 直接移除已布局的下拉框会让后续控件尺寸归零，先让选择框退出布局。
+        if (elementId == "mpDialog") {
+            for (child in target.allNestedChildren) {
+                if (child is com.Element && child.tagName == "select") child.setProperty("display", "none")
+            }
+        }
+        target.setInnerRML(rml)
+        // 动态填入的按钮和选项晚于文档首次字体扫描，中文不能沿用拉丁字库。
+        if (rml.any { it.code > 255 }) {
+            target.loadCharsetIfNeeded(rml)
+            checkNotNull(rocket).a(target, true)
+        }
+    }
     private fun element(id: String) = checkNotNull(rocket?.getActiveElementById(id)) { "Original document element missing: $id" }
 
     /** 将原版界面的事件脚本交给共享解释器执行。 */
@@ -99,6 +121,7 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         "isLinux" -> System.getProperty("os.name").startsWith("Linux")
         "isMac" -> System.getProperty("os.name").startsWith("Mac")
         "getVersionName" -> "1.15"
+        "i" -> checkNotNull(strings.getProperty(args.single() as String)) { "Original UI translation missing: $args" }
         "fullVersionOnlyStyle" -> ""
         "onShowNewScreen" -> Gdx.input.setOnscreenKeyboardVisible(false)
         "showKeyBinding" -> bindings.show()
@@ -111,11 +134,20 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         } else rocket?.backToLastDocument()
         "open", "openAfterHelpPopup", "openIfNotDemo", "delayedOpenNoHistory" -> openDocument(args.first() as String)
         "setPageMinWidthAndHeight" -> { require(args.size == 2 && args.all { it is Double && it > 0 }); null }
-        else -> error("Original UI script is not connected to Framework: $name($args)")
+        else -> multiplayer.invoke(name, args)
     }
 
-    private fun submit(command: GameCommand) = client.submit(command) { result ->
-        host.post(Runnable { if (result is CommandResult.Rejected) Gdx.app.error("libRocket", result.message) })
+    private fun submit(command: GameCommand) {
+        val document = rocket?.activeDocument
+        client.submit(command) { result ->
+            if (result is CommandResult.Rejected) host.post(Runnable {
+                Gdx.app.error("libRocket", result.message)
+                // 回调可能晚于退房或切页，不能把旧错误写进新房间。
+                if (document != null && rocket?.activeDocument === document && !paused) {
+                    multiplayer.message(result.message, failure = true)
+                }
+            })
+        }
     }
 
     private fun translate(text: String): String = expressions.replace(text) { match ->
@@ -141,25 +173,28 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
                 } finally { group.removeReference() }
             }
         }
+        multiplayer.loaded("gui/$path")
         interpreter.documentLoaded(path)
     }
-    /** 按经过的秒数推进原版菜单脚本。 */
-    override fun update(deltaSeconds: Float) = interpreter.update(deltaSeconds)
-    /** 局内设置和退局均从新文档开始，避免返回已结束的选图流程。 */
+    /** 在原生文档更新前应用脚本提交和目录刷新结果。 */
+    override fun update(deltaSeconds: Float) {
+        interpreter.update(deltaSeconds)
+        multiplayer.update()
+    }
+    /** 开局、退房和局内设置切页时清除上一页仍排队的事件和返回历史。 */
     override fun onSnapshot(snapshot: GameSnapshot) {
         val previous = state.phase
         state = snapshot
-        if (previous == snapshot.phase) return
-        if (snapshot.phase == GamePhase.PAUSED || snapshot.phase == GamePhase.MENU &&
-            (previous == GamePhase.PLAYING || previous == GamePhase.PAUSED)) {
-            scripts.clear()
-            openDocument(if (snapshot.phase == GamePhase.PAUSED) "settings.rml" else "mainMenu.rml")
-            rocket?.clearHistory()
-        }
+        val native = rocket ?: return
+        val next = multiplayer.onSnapshot("gui/${native.activeDocumentPath}", previous, snapshot.phase) ?: return
+        scripts.clear()
+        openDocument(next)
+        native.clearHistory()
     }
-    /** 将游戏错误写入 libRocket 日志，忽略其他事件。 */
+    /** 在大厅或房间显示通知与聊天，同时记录游戏错误。 */
     override fun onEvent(event: GameEvent) {
         if (event is GameEvent.Error) Gdx.app.error("libRocket", event.message)
+        if (rocket != null) multiplayer.onEvent(state.phase, event)
     }
     /** 仅在宽高均为正值时更新原生界面的尺寸。 */
     override fun resize(width: Int, height: Int) {
@@ -179,7 +214,11 @@ class LibRocketGameUi : GameUi, OriginalUiScriptHost, OriginalUiScripts {
         val native = rocket ?: return false
         if (closed || paused) return false
         if (state.phase == GamePhase.PLAYING) return false
-        if (event is UiInput.KeyDown && bindings.keyDown(event.keyCode)) return true
+        if (event is UiInput.KeyDown) {
+            if (bindings.keyDown(event.keyCode)) return true
+            val back = event.keyCode == Input.Keys.ESCAPE || event.keyCode == Input.Keys.BACK
+            if ((back || event.keyCode == Input.Keys.ENTER || event.keyCode == Input.Keys.NUMPAD_ENTER) && multiplayer.key(back)) return true
+        }
         val modifiers = (if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) 2 else 0) or
             (if (Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT)) 1 else 0) or
             (if (Gdx.input.isKeyPressed(Input.Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.ALT_RIGHT)) 4 else 0)

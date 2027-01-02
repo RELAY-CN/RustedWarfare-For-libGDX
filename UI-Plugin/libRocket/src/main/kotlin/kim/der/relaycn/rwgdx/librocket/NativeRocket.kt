@@ -9,7 +9,10 @@ import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.PolygonSpriteBatch
 import com.badlogic.gdx.utils.NumberUtils
 import com.corrodinggames.librocket.b
+import kim.der.relaycn.rwgdx.ui.multiplayerDocument
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
 
 /** 真实原版 Rocket 产生几何与纹理；libGDX 只承担 GPU 提交。 */
 internal class NativeRocket(private val resources: File) : b(), AutoCloseable {
@@ -22,6 +25,30 @@ internal class NativeRocket(private val resources: File) : b(), AutoCloseable {
     private val white = Pixmap(1, 1, Pixmap.Format.RGBA8888).let {
         it.setColor(1f, 1f, 1f, 1f); it.fill()
         try { Texture(it) } finally { it.dispose() }
+    }
+
+    // 原版 JNI 只接收文件路径。联机页和相对引用的样式置于本次上下文的临时目录。
+    private val multiplayerDocuments = listOf("multiplayerLobby.rml", "battleroom.rml")
+    private val multiplayerPages = lazy {
+        val directory = Files.createTempDirectory("rw-librocket-pages-").toFile()
+        try {
+            for (name in listOf("rkt.rcss", "common.rcss", "forms.rcss")) {
+                File(documentPrefix, name).copyTo(File(directory, name))
+            }
+            for (name in multiplayerDocuments) {
+                File(directory, name).writeText(multiplayerDocument(File(documentPrefix, name).readText()))
+            }
+            directory
+        } catch (failure: IOException) {
+            // 只有整套文档都就绪才允许 JNI 读取，重试时重新准备。
+            if (!directory.deleteRecursively()) failure.addSuppressed(IOException("无法清理临时联机页面 $directory"))
+            throw failure
+        }
+    }
+
+    override fun getDocumentPath(path: String): String {
+        if (path !in multiplayerDocuments) return super.getDocumentPath(path)
+        return File(multiplayerPages.value, path).absolutePath
     }
 
     fun frame(delta: Float) {
@@ -40,6 +67,9 @@ internal class NativeRocket(private val resources: File) : b(), AutoCloseable {
         if (height < 800) document.addClass("smallScreen")
         // 原版 convertTextOnPage 在载入后处理动态属性、标题阴影副本与 Unicode 字体类。
         for (element in document.allNestedChildren.filterIsInstance<Element>()) {
+            // 原版自动扫描只处理标签和按钮，联机表头是 div，输入框还需支持首次键入中文。
+            if (element.hasClassName("cell")) element.loadCharsetIfNeededWithCurrentText()
+            if (element.hasClassName("textinputUnicodeWrap")) element.addClass("unicodeWasTyped")
             val attributes = (0 until element.numAttributes).map {
                 element.getAttributeKey(it) to element.getAttributeValue(it)
             }
@@ -97,7 +127,11 @@ internal class NativeRocket(private val resources: File) : b(), AutoCloseable {
     override fun LoadTexture(id: Int, source: String): Boolean {
         // 隐藏地图模板保留原始占位符，由业务脚本克隆后填写真实缩略图。
         if (source == "_IMG_") return false
-        val descriptor = RocketTextureSource.parse(source)
+        // JNI 将相对图片名拼在文档目录后，临时页面仍从安装目录解析和校验原版纹理。
+        val asset = if (multiplayerPages.isInitialized()) {
+            source.removePrefix(multiplayerPages.value.invariantSeparatorsPath + "/")
+        } else source
+        val descriptor = RocketTextureSource.parse(asset)
         val file = descriptor.file(resources)
         check(file.isFile) { "Rocket texture missing: $source ($file)" }
         val image = Texture(Gdx.files.absolute(file.absolutePath))
@@ -144,5 +178,8 @@ internal class NativeRocket(private val resources: File) : b(), AutoCloseable {
         textures.values.forEach { it.dispose() }; textures.clear()
         textureSources.clear()
         batch.dispose(); white.dispose()
+        if (multiplayerPages.isInitialized()) {
+            check(multiplayerPages.value.deleteRecursively()) { "无法清理临时联机页面 ${multiplayerPages.value}" }
+        }
     }
 }

@@ -5,6 +5,7 @@ import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.host.InGameMenu
 import kim.der.relaycn.rwgdx.host.ServerDirectory
 import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
+import kim.der.relaycn.rwgdx.ui.OriginalMultiplayer
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.rmlui.RmlCallbacks
 import kim.der.relaycn.rwgdx.rmlui.RmlNative
@@ -384,15 +385,16 @@ object OriginalNativeCheck {
             interpreter.execute("joinServer(getValueById('joinAddress'))")
             check(commands.last() == GameCommand.JoinServer("localhost:5123", "Desktop", "test"))
             connecting = true
-            multiplayer.connecting()
+            check(multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.MENU, GamePhase.CONNECTING) == null)
+            check("cancelJoin()" in dom.getInnerRml("mpDialog").orEmpty())
             check(multiplayer.key(true) && commands.last() == GameCommand.CancelJoin)
             connecting = false
-            multiplayer.disconnected()
+            check(multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.CONNECTING, GamePhase.MENU) == null)
             check(dom.getAttribute("joinAddress", "value") == "localhost:5123")
             check(dom.getAttribute("joinPassword", "value").isNullOrEmpty())
             check(multiplayer.key(false) && commands.last() == GameCommand.JoinServer("localhost:5123", "Desktop"))
-            multiplayer.message("连接失败", failure = true)
-            multiplayer.disconnected()
+            multiplayer.onEvent(GamePhase.CONNECTING, GameEvent.Error("连接失败"))
+            multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.CONNECTING, GamePhase.MENU)
             check("连接失败" in dom.getInnerRml("mpError").orEmpty())
             check(dom.getAttribute("joinAddress", "value") == "localhost:5123")
             interpreter.execute("closePopup(); createAndShowPopup('multiplayerLobby_hostgame.rml', null, 'Host game')")
@@ -401,6 +403,7 @@ object OriginalNativeCheck {
             check(commands.last() == GameCommand.HostRoom("Desktop", "test", false, false))
             room = RoomSnapshot(true, RoomOptions(sandbox, startingCredits = 4, noNukes = true),
                 listOf(PlayerSnapshot(1, "<b>Test</b>", 1, true, false)), true)
+            check(multiplayer.onSnapshot("gui/multiplayerLobby.rml", GamePhase.MENU, GamePhase.ROOM) == "battleroom.rml")
             open("battleroom")
             check("mp.multiplayerStart" in dom.getInnerRml("roomActions").orEmpty())
             check("<b>" !in dom.getInnerRml("tableListData").orEmpty())
@@ -422,13 +425,14 @@ object OriginalNativeCheck {
             interpreter.execute("mp.team(1)")
             check(commands.last() == GameCommand.SetPlayerTeam(1, -3, true))
             dom.setAttribute("chatMessageInline", "value", "Ready")
-            multiplayer.message("<button onclick='exit()'>chat</button>")
-            check("<button" !in dom.getInnerRml("chatLogHistory").orEmpty())
+            multiplayer.onEvent(GamePhase.ROOM, GameEvent.Chat(1, "访客", "<button onclick='exit()'>中文首句</button>"))
+            val chat = dom.getInnerRml("chatLogHistory").orEmpty()
+            check("访客" in chat && "中文首句" in chat && "<button" !in chat)
             check(multiplayer.key(false) && commands.last() == GameCommand.SendChat("Ready"))
             interpreter.execute("mp.showMapSelect(); mp.map(0); mp.multiplayerStart()")
             check(commands.takeLast(2) == listOf(GameCommand.ConfigureRoom(room.options), GameCommand.StartGame))
             room = room.copy(localIsHost = false, canStart = false)
-            multiplayer.refresh()
+            check(multiplayer.onSnapshot("gui/battleroom.rml", GamePhase.ROOM, GamePhase.ROOM) == null)
             check("mp.multiplayerStart" !in dom.getInnerRml("roomActions").orEmpty())
             val beforeLeave = commands.size
             check(multiplayer.key(true) && commands.size == beforeLeave)
@@ -438,6 +442,8 @@ object OriginalNativeCheck {
             interpreter.execute("mp.multiplayerBackPrompt(); mp.disconnect()")
             check(commands.size == beforeLeave + 1 && commands.last() == GameCommand.LeaveGame())
             room = null
+            check(multiplayer.onSnapshot("gui/battleroom.rml", GamePhase.ROOM, GamePhase.MENU) == "multiplayerLobby.rml")
+            check(multiplayer.onSnapshot("gui/battleroom.rml", GamePhase.PLAYING, GamePhase.MENU) == "mainMenu.rml")
             directory = false
             connecting = true
             open("multiplayerLobby")

@@ -2,6 +2,7 @@ package kim.der.relaycn.rwgdx.originalrml
 
 import kim.der.relaycn.rwframework.ui.GameClient
 import kim.der.relaycn.rwgdx.ui.escapeRml
+import kim.der.relaycn.rwgdx.ui.multiplayerDocument
 import kim.der.relaycn.rwgdx.ui.originalPluginSettings
 
 // ICU 会拒绝未转义的右花括号。只在文档文本中求值，跳过原版保留的注释示例。
@@ -146,8 +147,12 @@ internal fun originalStyle(source: String): String {
             "${it.trim()} { $style ${sprites.decorator(it.trim(), legacy)} }\n"
         }
     }
-    // 地图列表的内容均为绝对定位。RmlUi 不能据此推导自动宽度，百分比高度也需要确定的父级高度。
-    val layout = if ("#mapScrollWrap" in text)
-        "body { width: 100%; } .panelMain { height: 100%; box-sizing: border-box; }" else ""
+    val layout = when {
+        // 地图列表绝对定位，RmlUi 需要确定的父级尺寸才能计算百分比高度。
+        "#mapScrollWrap" in text -> "body { width: 100%; } .panelMain { height: 100%; box-sizing: border-box; }"
+        // 只有 RmlUi 支持视口单位，libRocket 沿用原文档的像素高度。
+        ".chatAtSide .chatLogHistory" in text -> ".chatAtSide #chatLogHistory { min-height:32vh; max-height:43vh; word-break:break-word; }"
+        else -> ""
+    }
     return sprites.sheets() + rules + layout
 }

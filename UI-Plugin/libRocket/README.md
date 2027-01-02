@@ -8,9 +8,15 @@
 
 桌面发行 JAR 包含 Windows x86/x64 和 Linux x64 的 `rocketConnector`、libRocket 及 FreeType，宿主按当前 JVM 架构解包并加载。Windows x64 FreeType 静态链接 C 运行库。Android 尚无原版 JNI 库，本模块仅发行桌面插件。
 
-主菜单、单人地图列表和设置页使用 Framework `OriginalGameScripts`，通过强类型 `GameCommand` 提交地图启动与设置。业务脚本不执行原版 `ScriptEngine.update`；未知调用明确抛错。RML/RCSS 释放时保留原始字节，动态属性、标题阴影副本和中文字体类在 DOM 载入后处理。纹理支持原版 `nocolor:`、`alpha(...)`、`lazy:` 和 `thumbnail:` 文件前缀；图片当前同步加载。
+主菜单、单人地图列表和设置页使用 Framework `OriginalGameScripts`，通过强类型 `GameCommand` 提交地图启动与设置。动态属性、标题阴影副本和中文字体类在 DOM 载入后处理。纹理支持原版 `nocolor:`、`alpha(...)`、`lazy:` 和 `thumbnail:` 文件前缀，图片当前同步加载。
 
-完整多人、模组、存档管理、`unit:` 实时单位预览、原版缩放与页面最小尺寸及真实 GPU smoke test 尚未完成，不能视为与原版显示完全一致。
+## 多人游戏
+
+在大厅填入玩家名，选择「创建房间」设置密码和模组，或通过「直接加入」输入地址、端口和密码。在房间中按 Enter 发送聊天，按 Esc 确认离开。房主可选地图和调整规则，房间就绪后可开始游戏。
+
+桌面 libRocket 和 RmlUi 共用 [OriginalMultiplayer](../../Core/src/main/kotlin/kim/der/relaycn/rwgdx/ui/OriginalMultiplayer.kt) 处理目录、房间和聊天。libRocket JNI 按文件路径加载页面，插件将大厅、房间和关联样式写入临时目录，纹理仍从安装目录读取。关闭插件时释放临时页面。
+
+Windows x64 已用 Mesa 软件渲染实测两个进程通过原版 TCP 进入密码房、发送中文聊天、开局和退回菜单。模组、存档管理、`unit:` 实时单位预览、页面缩放与硬件 GPU 显示仍待逐项核对。
 
 ## 构建与安装
 

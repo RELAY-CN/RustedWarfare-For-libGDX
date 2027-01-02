@@ -8,9 +8,14 @@ import kim.der.relaycn.rwgdx.host.PasswordInput
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.rmlui.RmlNative
 import kim.der.relaycn.rwgdx.ui.SkirmishSelection
+import kim.der.relaycn.rwgdx.ui.roomCredits
+import kim.der.relaycn.rwgdx.ui.roomFog
+import kim.der.relaycn.rwgdx.ui.roomUnits
 import java.util.Properties
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private val roomIncome = listOf(1f, 1.5f, 2f, 2.5f)
 
 /** 布局只来自插件。图像沿用宿主 APK 的 drawable 和内置地图资源。 */
 internal fun mobileResource(source: String, images: UiAssets, asset: (String) -> ByteArray): ByteArray {

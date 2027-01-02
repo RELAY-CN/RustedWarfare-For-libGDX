@@ -7,6 +7,7 @@ import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.graphics.GameFonts
 import kim.der.relaycn.rwgdx.plugin.UiAssets
 import kim.der.relaycn.rwgdx.ui.OriginalKeyBindings
+import kim.der.relaycn.rwgdx.ui.OriginalMultiplayer
 import kotlin.math.roundToInt
 import kim.der.relaycn.rwgdx.rmlui.RmlNative
 import kim.der.relaycn.rwgdx.rmlui.RmlRenderer
@@ -188,35 +189,15 @@ class OriginalRmlGameUi(private val androidAssets: UiAssets? = null) : GameUi, O
         state = snapshot
         mobile?.let { return it.snapshot(snapshot) }
         if (native == 0L) return
-        when {
-            snapshot.phase == GamePhase.ROOM -> {
-                if (document != "gui/battleroom.rml") {
-                    history.clear()
-                    open("battleroom.rml", false)
-                } else multiplayer.refresh()
-            }
-            snapshot.phase == GamePhase.CONNECTING && document == "gui/multiplayerLobby.rml" -> multiplayer.connecting()
-            previous == GamePhase.CONNECTING && snapshot.phase == GamePhase.MENU -> multiplayer.disconnected()
-            snapshot.phase == GamePhase.PAUSED && previous != snapshot.phase -> {
-                history.clear()
-                open("settings.rml", false)
-            }
-            snapshot.phase == GamePhase.MENU && previous in listOf(GamePhase.PAUSED, GamePhase.PLAYING, GamePhase.ROOM) -> {
-                history.clear()
-                open(if (previous == GamePhase.ROOM) "multiplayerLobby.rml" else "mainMenu.rml", false)
-            }
-        }
+        val next = multiplayer.onSnapshot(document, previous, snapshot.phase) ?: return
+        history.clear()
+        open(next, false)
     }
-    /** 在移动页面显示事件，同时保留宿主错误日志。 */
+    /** 将通知交给当前平台的页面，同时保留宿主错误日志。 */
     override fun onEvent(event: GameEvent) {
-        mobile?.event(event)
         if (event is GameEvent.Error) Gdx.app.error("OriginalRmlUi", event.message)
-        if (mobile == null && native != 0L && state.phase != GamePhase.PLAYING) when (event) {
-            is GameEvent.Chat -> if (state.phase == GamePhase.ROOM) multiplayer.message("${event.playerName}　${event.message}")
-            is GameEvent.Notice -> multiplayer.message("${event.title}　${event.message}")
-            is GameEvent.Error -> multiplayer.message(event.message, failure = true)
-            is GameEvent.Loading -> Unit
-        }
+        mobile?.let { return it.event(event) }
+        if (native != 0L) multiplayer.onEvent(state.phase, event)
     }
     /** 原生上下文有效且宽高均为正值时，同步渲染器和文档的布局尺寸。 */
     override fun resize(width: Int, height: Int) {
