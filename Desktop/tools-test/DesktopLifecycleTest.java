@@ -51,6 +51,7 @@ import sun.misc.Unsafe;
 /** 不启动原版引擎，直接验证宿主投递与客户端生产关闭入口的可观察结果。 */
 public final class DesktopLifecycleTest {
     public static void main(String[] args) throws Exception {
+        ProtocolGameHostTest.run();
         skirmishSelectionWraps();
         captureFollowsHostLifetime();
         callbackStaysWithOriginalApplication();

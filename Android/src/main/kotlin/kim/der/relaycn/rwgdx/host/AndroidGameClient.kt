@@ -137,6 +137,12 @@ class AndroidGameClient(
         })
     }
 
+    /** 在协议回调内同步退出，防止旧的清理命令跨帧影响新对局。 */
+    internal fun leaveProtocolGame() {
+        execute(GameCommand.LeaveGame())
+        refresh()
+    }
+
     private fun execute(command: GameCommand) {
         val net = engine.bU
         when (command) {
@@ -183,7 +189,13 @@ class AndroidGameClient(
             is GameCommand.LeaveGame -> {
                 cancelJoin(command.reason); net.b(command.reason); engine.C()
                 engine.bs = false
-                running = false; paused = false; view.onParentResume(); view.clearTouches()
+                running = false
+                paused = false
+                view.clearTouches()
+                // 卸图后仍按对局模式绘制会触发原版 finish。销毁时菜单已解绑，不能再次加载背景。
+                if (view.getInGameActivity() != null) {
+                    engine.a(activity, view, true)
+                }
             }
             GameCommand.ReturnToRoom -> { check(net.C && net.D && net.aY) { "仅房主可结束联网对局" }; net.x() }
             is GameCommand.SendChat -> {

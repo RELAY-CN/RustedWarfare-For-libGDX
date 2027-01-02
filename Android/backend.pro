@@ -4,6 +4,7 @@
 # 原版 DEX 单独合并。同包访问器不能被改名为原版已有的短类名。
 -keep class com.corrodinggames.rts.appFramework.ServerPromptKt { *; }
 -keep class com.corrodinggames.rts.gameFramework.j.RoomChat { *; }
+-keep class com.corrodinggames.rts.gameFramework.AndroidProtocolHost { *; }
 -keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
 -keep class com.badlogic.gdx.backends.android.AndroidInput { *; }
 -keep interface kim.der.relaycn.rwframework.ui.GameUiFactory { *; }

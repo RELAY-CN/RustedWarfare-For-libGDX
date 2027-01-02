@@ -8,9 +8,11 @@ import com.badlogic.gdx.utils.ScreenUtils
 import android.view.KeyEvent
 import android.os.Build
 import com.corrodinggames.rts.appFramework.InGameActivity
+import com.corrodinggames.rts.gameFramework.AndroidProtocolHost
 import com.corrodinggames.rts.gameFramework.e.a as Storage
 import com.corrodinggames.rts.gameFramework.k
 import kim.der.relaycn.rwframework.capture.FrameCapture
+import kim.der.relaycn.rwframework.protocol.GameProtocolHost
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.graphics.GdxFrameCapture
 import kim.der.relaycn.rwgdx.plugin.GdxPlugins
@@ -90,7 +92,10 @@ class AndroidGameApplication(
                 return activity.resources.openRawResource(id).use { it.readBytes() }
             }
         }, loader.loader, loader.selection, protocolId,
-            extraServices = materialTheme() + (FrameCapture::class.java to capture),
+            extraServices = materialTheme() + mapOf(
+                FrameCapture::class.java to capture,
+                GameProtocolHost::class.java to AndroidProtocolHost(engine, activity, gameView, client),
+            ),
             storage = AndroidPluginStorage(activity))
         inGameMenu = InGameMenu(plugins.client, this, { dialog(it) }, ::dialog, ::exportMap)
         gameView.setInGameActivity(menuAdapter)

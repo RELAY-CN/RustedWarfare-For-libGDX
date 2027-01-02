@@ -177,6 +177,13 @@ class DesktopGameClient(private val engine: l, private val view: DesktopGameView
             completion(result)
         })
     }
+
+    /** 协议结束和载图失败时同步回到菜单，避免排队的清理误关重连后的对局。 */
+    internal fun leaveProtocolGame() {
+        execute(GameCommand.LeaveGame())
+        refresh()
+    }
+
     private fun execute(command: GameCommand) {
         val net = engine.bX
         when (command) {

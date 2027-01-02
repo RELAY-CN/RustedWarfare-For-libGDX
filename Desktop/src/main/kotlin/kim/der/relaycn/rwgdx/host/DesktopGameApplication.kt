@@ -10,11 +10,13 @@ import com.badlogic.gdx.InputAdapter
 import com.badlogic.gdx.InputProcessor
 import com.corrodinggames.rts.appFramework.g
 import com.corrodinggames.rts.gameFramework.ac as InputController
+import com.corrodinggames.rts.gameFramework.DesktopProtocolHost
 import com.corrodinggames.rts.gameFramework.e.a as Storage
 import com.corrodinggames.rts.gameFramework.l
 import com.corrodinggames.rts.gameFramework.n
 import com.corrodinggames.librocket.scripts.ScriptEngine
 import kim.der.relaycn.rwframework.capture.FrameCapture
+import kim.der.relaycn.rwframework.protocol.GameProtocolHost
 import kim.der.relaycn.rwframework.ui.*
 import kim.der.relaycn.rwgdx.audio.DesktopSoundFactory
 import kim.der.relaycn.rwgdx.audio.DesktopMusicFactory
@@ -166,7 +168,10 @@ class DesktopGameApplication(
                 return Gdx.files.internal("res/drawable/$name.png").readBytes()
             }
         }, pluginLoader.loader, DesktopPluginPicker.selection(pluginLoader.loader, uiId), System.getProperty("rw.protocol"),
-            extraServices = mapOf(FrameCapture::class.java to capture))
+            extraServices = mapOf(
+                FrameCapture::class.java to capture,
+                GameProtocolHost::class.java to DesktopProtocolHost(engine, view, client),
+            ))
         inGameMenu = InGameMenu(plugins.client, this, ::message, { title, canReturn, answer ->
             dialog(title, canReturn = canReturn) { decision, _ -> answer(decision) }
         }, ::exportMap) { ScriptEngine.getInstance().addScriptToQueue("mp.reinviteAsk();") }
@@ -223,7 +228,7 @@ class DesktopGameApplication(
 
     /** 桌面没有 Android Activity 可结束，原版退出菜单统一回到 libGDX 主菜单。 */
     private fun showMainMenu() {
-        client.submit(GameCommand.LeaveGame()) { }
+        plugins.client.submit(GameCommand.LeaveGame()) { }
     }
 
     private fun exportMap(name: String) {

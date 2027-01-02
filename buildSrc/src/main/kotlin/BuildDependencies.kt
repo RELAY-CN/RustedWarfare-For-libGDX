@@ -6,5 +6,5 @@ object BuildDependencies {
     const val GDX_VERSION = "1.13.1"
 
     /** 所有后端从 JitPack 解析同一提交的 Framework 模块。 */
-    fun framework(module: String): String = "$FRAMEWORK_GROUP:$module:39fed5bdd5"
+    fun framework(module: String): String = "$FRAMEWORK_GROUP:$module:6e348923bb"
 }

@@ -66,7 +66,13 @@ Android 的 ART 将已加载的 JNI 库与类加载器绑定。`AndroidPluginNat
 
 ## 协议扩展
 
-宿主通过 `rw.protocol` 显式选择协议工厂，省略时使用 `legacy` 原版协议；指定不存在的工厂会报错。发现阶段不执行插件代码来推断首选协议。协议插件提供 `GameClient` 和帧回调，可扩展房间操作、设置与网络行为。BetterProtocol 状态同步插件仍在开发。
+宿主通过 `rw.protocol` 显式选择协议工厂，省略时使用 `legacy` 原版协议。指定不存在的工厂会报错。发现阶段只读取声明，选定协议后才执行插件代码。协议插件提供 `GameClient` 和帧回调，可扩展房间操作、设置与网络行为。
+
+桌面端把 [BetterProtocol](https://github.com/RELAY-CN/RustedWarfare-BetterProtocol-Plugin) 的插件 JAR 放到 `plugins/`，使用 `java -Drw.protocol=betterprotocol -jar game-lib.jar` 启动。Android 在启动页导入 `BetterProtocol.apk`，选择界面和 `betterprotocol` 协议。两端都需要匹配的协议版本。在创建房间或加入前，可通过设置页的「兼容老版原版游戏」选择原版联机。切换模式前先退出当前房间。
+
+两个平台通过 `PluginServices` 注册 Framework 的 `GameProtocolHost`。`Core` 中的 `ProtocolGameHost` 管理内置遭遇战地图、房间和可见帧。`DesktopProtocolHost` 和 `AndroidProtocolHost` 分别对接 1.15 的单位、命令队列与迷雾图层。房主运行模拟并按玩家视野发送完整状态。访客只保留最新可见单位，向房主提交操作，由房主核对单位归属、目标和操作条件后入队。
+
+权威模式支持私有直连。Windows x64 与 Android 9 x86-64 模拟器通过本机 TCP 转发互为房主，实测密码房、中文聊天、访客移动工程车、返回房间再次开局和退房。公开房间和观战仍待支持。
 
 ## RmlUi
 
